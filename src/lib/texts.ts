@@ -109,6 +109,17 @@ const GROUPS = [
     ],
   },
   {
+    id: "galeria",
+    title: "Galería: nuestros cortes",
+    help: "Las fotos se suben en la pestaña Fotos. Si no hay fotos, la sección no se muestra.",
+    fields: [
+      { key: "galleryKicker", label: "Frase pequeña", text: "NUESTROS CORTES" },
+      { key: "galleryTitle1", label: "Título, línea 1", text: "ESTILOS QUE" },
+      { key: "galleryTitle2", label: "Título, línea 2 (en dorado)", text: "HABLAN SOLOS.", required: true },
+      { key: "galleryText", label: "Párrafo", text: "Algunos de los cortes que salieron de nuestras sillas. ¿Te gusta alguno? Muéstraselo a tu barbero.", multiline: true },
+    ],
+  },
+  {
     id: "frase",
     title: "Frase destacada",
     fields: [
@@ -233,6 +244,7 @@ const GROUPS = [
       { key: "reviewsTitle1", label: "Título, línea 1", text: "LO QUE DICEN" },
       { key: "reviewsTitle2", label: "Título, línea 2 (en dorado)", text: "NUESTROS CLIENTES.", required: true },
       { key: "reviewsText", label: "Párrafo", text: "Opiniones de quienes ya pasaron por la silla.", multiline: true },
+      { key: "reviewsEmptyTitle", label: "Sin reseñas: título", text: "SÉ EL PRIMERO EN CONTARLO." },
       { key: "reviewsEmpty", label: "Cuando aún no hay reseñas publicadas", text: "Todavía no hay reseñas publicadas. ¿Ya viniste? Cuéntanos cómo te fue.", multiline: true },
       { key: "reviewFormTitle", label: "Formulario: título", text: "¿CÓMO TE FUE?" },
       { key: "reviewRatingLabel", label: "Formulario: estrellas", text: "Tu calificación" },
@@ -245,10 +257,13 @@ const GROUPS = [
   {
     id: "whatsapp",
     title: "Mensajes de WhatsApp",
-    help: "Se abren ya escritos desde cada reserva, en la pestaña Reservas. Puedes usar {nombre}, {fecha}, {hora}, {barbero}, {servicio}, {direccion}, {marca} y {reserva}.",
+    help: "Los de confirmar, recordar y reprogramar se abren ya escritos desde cada reserva, en la pestaña Reservas. Puedes usar {nombre}, {fecha}, {hora}, {barbero}, {servicio}, {direccion}, {marca} y {reserva}. Los mensajes del cliente se envían al teléfono del local.",
     fields: [
       { key: "waConfirm", label: "Confirmación", text: "Hola {nombre}, te confirmamos tu hora en {marca}: {servicio} el {fecha} a las {hora} hrs con {barbero}. Te esperamos en {direccion}.", required: true, multiline: true },
       { key: "waRemind", label: "Recordatorio", text: "Hola {nombre}, te recordamos tu hora en {marca}: {fecha} a las {hora} hrs con {barbero}. Si no puedes venir, avísanos por aquí.", required: true, multiline: true },
+      { key: "waFloat", label: "Botón flotante del sitio: mensaje del cliente", text: "Hola, quiero reservar una hora en {marca}.", required: true, multiline: true },
+      { key: "waAfterBooking", label: "Después de reservar: mensaje del cliente", text: "Hola, acabo de reservar en {marca}: reserva Nº {reserva}, {servicio} el {fecha} a las {hora} hrs con {barbero}.", required: true, multiline: true },
+      { key: "waAfterBookingButton", label: "Después de reservar: botón", text: "ESCRIBIR POR WHATSAPP", required: true },
       { key: "waReschedule", label: "Reprogramación", text: "Hola {nombre}, necesitamos reprogramar tu hora del {fecha} a las {hora} hrs en {marca}. ¿Qué otro día y horario te acomoda?", required: true, multiline: true },
     ],
   },

@@ -1,15 +1,20 @@
+import { cache } from "react";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { barbers, blocks, reviews, services, settings } from "@/db/schema";
 import { DEFAULT_PHOTOS, DEFAULT_SCHEDULE, type BarberItem, type BlockItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
+import { resolveClubConfig } from "@/lib/club-config";
+import { resolveSiteConfig } from "@/lib/site-config";
 import { resolveTexts } from "@/lib/texts";
 import { resolveTheme } from "@/lib/theme";
+import { ensureSchema } from "@/lib/schema-sync";
 
 let seeded = false;
 
 /** Inserts the starting content once. The settings row marks the site as seeded, so deleted items never come back. */
 export async function ensureSeed() {
   if (seeded) return;
+  await ensureSchema();
   await db.transaction(async (tx) => {
     const created = await tx
       .insert(settings)
@@ -76,8 +81,12 @@ export async function getSiteData() {
     .where(eq(reviews.status, "shown"))
     .orderBy(desc(reviews.createdAt))
     .limit(9);
+  const extra = resolveSiteConfig(siteSettings.clubConfig);
   return {
     settings: siteSettings,
+    club: resolveClubConfig(siteSettings.clubConfig),
+    gallery: extra.gallery,
+    social: extra.social,
     texts: resolveTexts(siteSettings.texts),
     theme: resolveTheme(siteSettings.theme),
     reviews: reviewRows,
@@ -93,3 +102,25 @@ export async function getBlocks(from: string, to: string): Promise<BlockItem[]> 
     .from(blocks)
     .where(and(lte(blocks.startDate, to), gte(blocks.endDate, from)));
 }
+
+/** The settings a visitor's browser may see: no deposit accounts, no club or alert configuration. */
+export function publicSettings(settings: SiteSettings): SiteSettings {
+  return {
+    address: settings.address,
+    commune: settings.commune,
+    city: settings.city,
+    phone: settings.phone,
+    email: settings.email,
+    schedule: settings.schedule,
+    depositAmount: settings.depositAmount,
+    paymentInstructions: "",
+    heroImage: settings.heroImage,
+    aboutImage: settings.aboutImage,
+    visitImage: settings.visitImage,
+    texts: settings.texts,
+    theme: settings.theme,
+  };
+}
+
+/** getSiteData shared by everything rendered for one page visit (layout, metadata and page): one database read. */
+export const loadSiteData = cache(getSiteData);

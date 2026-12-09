@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useCallback, useState, useTransition, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Ban, CalendarDays, Camera, Clock3, ExternalLink, LayoutGrid, LogOut, MapPin, Palette, Pencil, Plus, Scissors, Star, Trash2, TrendingUp, Users } from "lucide-react";
+import { Ban, BellRing, CalendarDays, Camera, Clock3, Crown, ExternalLink, LayoutGrid, LogOut, MapPin, Palette, Pencil, Plus, Scissors, Star, Trash2, TrendingUp, Users } from "lucide-react";
+import AlertsPanel from "./alerts-panel";
 import { adminCall, getToken, setToken, type Result } from "./api";
+import ClubPanel from "./club-panel";
+import { GalleryPanel, SocialPanel } from "./gallery-panel";
+import { LiveAlerts, useLiveBookings } from "./live-alerts";
 import BlocksPanel, { type AdminBlock } from "./blocks-panel";
 import BrandPanel from "./brand-panel";
 import CalendarPanel from "./calendar-panel";
@@ -37,8 +41,22 @@ export type AdminAppointment = {
   hasReceipt: boolean;
   customerNotice: string | null;
   barberNotice: string | null;
+  club?: boolean;
 };
-export type AdminData = { email: string; settings: SiteSettings; services: AdminService[]; barbers: AdminBarber[]; appointments: AdminAppointment[]; today: string; notify: { email: boolean; sms: boolean }; reviews: AdminReview[]; blocks: AdminBlock[] };
+export type AdminData = {
+  email: string;
+  settings: SiteSettings;
+  services: AdminService[];
+  barbers: AdminBarber[];
+  appointments: AdminAppointment[];
+  today: string;
+  notify: { email: boolean; sms: boolean };
+  reviews: AdminReview[];
+  blocks: AdminBlock[];
+  push: { ready: boolean; publicKey: string };
+  pushDevices: number;
+  latestAppointmentId: number;
+};
 
 const saveService = (input: object) => adminCall("saveService", { input });
 const deleteService = (id: number) => adminCall("deleteService", { id });
@@ -53,6 +71,8 @@ const saveTexts = (input: object) => adminCall("saveTexts", { input });
 
 const TABS = [
   { id: "reservas", label: "Reservas", icon: CalendarDays, help: "Cada reserva con su barbero, el cliente y el estado del abono. Desde aquí puedes escribirle por WhatsApp con el mensaje ya listo." },
+  { id: "club", label: "Club", icon: Crown, help: "Los socios del club de clientes: sus visitas, sus premios y tus notas. También eliges los premios y los textos de la sección." },
+  { id: "avisos", label: "Avisos", icon: BellRing, help: "Cómo te enteras de cada reserva nueva: sonido y aviso en el panel, notificaciones en tu celular o computador, y WhatsApp automático." },
   { id: "calendario", label: "Calendario", icon: LayoutGrid, help: "El día o la semana de un vistazo: qué barbero está ocupado, qué está bloqueado y dónde queda espacio." },
   { id: "bloqueos", label: "Bloqueos", icon: Ban, help: "Cierra horas en las que no se atiende: almuerzo, un trámite, vacaciones o un día libre. Nadie podrá reservar en ellas." },
   { id: "estadisticas", label: "Estadísticas", icon: TrendingUp, help: "Cómo va el mes: reservas, ingresos estimados, clientes nuevos y cancelaciones." },
@@ -60,7 +80,7 @@ const TABS = [
   { id: "barberos", label: "Barberos", icon: Users, help: "Agrega, edita o quita a las personas del equipo, sus fotos y la cuenta donde cada uno recibe su abono." },
   { id: "horarios", label: "Horarios", icon: Clock3, help: "Define qué días abres y a qué hora. Las horas para reservar se ajustan solas." },
   { id: "local", label: "Dirección y abono", icon: MapPin, help: "Los datos de contacto del local y cómo deben pagar el abono tus clientes." },
-  { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio. Las de cada barbero se cambian en Barberos." },
+  { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio y la galería de cortes. Las de cada barbero se cambian en Barberos." },
   { id: "textos", label: "Textos", icon: Pencil, help: "Todo lo que se lee en el sitio. Cambia lo que quieras y guarda; un texto vacío simplemente no se muestra." },
   { id: "resenas", label: "Reseñas", icon: Star, help: "Lo que escriben tus clientes. Tú eliges cuáles se muestran en la página." },
   { id: "apariencia", label: "Apariencia", icon: Palette, help: "Colores, tipografías, forma de los botones y logo del sitio, con vista previa." },
@@ -160,7 +180,7 @@ function Reservations({ appointments, today, mailOn, settings, run, pending, onE
             </div>
             <div className="resv-col">
               <span className="resv-label">Cliente</span>
-              <strong>{item.customerName}</strong>
+              <strong>{item.customerName}{item.club && <span className="badge club-badge" title="Reservó con su cuenta del club"><Crown size={10} aria-hidden="true" /> Socio</span>}</strong>
               <a href={`tel:${item.customerPhone.replace(/[^\d+]/g, "")}`}>{item.customerPhone}</a>
               {item.customerEmail && <a href={`mailto:${item.customerEmail}`}>{item.customerEmail}</a>}
               {item.customerNotice && <span className="resv-note">{CUSTOMER_NOTICE[item.customerNotice] ?? ""}</span>}
@@ -506,8 +526,15 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const current = TABS.find((item) => item.id === tab) ?? TABS[0];
-  const showError = (text: string) => setNotice({ ok: false, text });
-  const brandName = resolveTexts(settings.texts).brandName;
+  const showError = useCallback((text: string) => setNotice({ ok: false, text }), []);
+  const siteTexts = resolveTexts(settings.texts);
+  const brandName = siteTexts.brandName;
+  const live = useLiveBookings(data.latestAppointmentId, onReload, onExpired);
+  const openTab = (id: TabId) => {
+    setTab(id);
+    setNotice(null);
+    if (id === "reservas") live.clearUnread();
+  };
 
   const run: Run = (action, success, after) => {
     setNotice(null);
@@ -543,8 +570,9 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
       <nav className="admin-tabs" aria-label="Secciones del panel">
         <div className="admin-shell admin-tabs-inner">
           {TABS.map(({ id, label, icon: Icon }) => (
-            <button type="button" key={id} className={`admin-tab ${tab === id ? "active" : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); setNotice(null); }}>
+            <button type="button" key={id} className={`admin-tab ${tab === id ? "active" : ""}`} aria-current={tab === id ? "page" : undefined} onClick={() => openTab(id)}>
               <Icon size={15} /> {label}
+              {id === "reservas" && live.unread > 0 && <span className="admin-tab-badge" aria-label={`${live.unread} nuevas`}>{live.unread}</span>}
             </button>
           ))}
         </div>
@@ -565,8 +593,20 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
           </>
         )}
         {tab === "horarios" && <ScheduleForm schedule={settings.schedule} run={run} pending={pending} />}
-        {tab === "local" && <SettingsForm settings={settings} barbers={barbers} notify={data.notify} run={run} pending={pending} />}
-        {tab === "fotos" && <SitePhotos settings={settings} run={run} pending={pending} onError={showError} />}
+        {tab === "local" && (
+          <>
+            <SettingsForm settings={settings} barbers={barbers} notify={data.notify} run={run} pending={pending} />
+            <SocialPanel siteConfig={settings.siteConfig} run={run} pending={pending} />
+          </>
+        )}
+        {tab === "fotos" && (
+          <>
+            <SitePhotos settings={settings} run={run} pending={pending} onError={showError} />
+            <GalleryPanel siteConfig={settings.siteConfig} run={run} pending={pending} onError={showError} />
+          </>
+        )}
+        {tab === "club" && <ClubPanel saved={settings.clubConfig} run={run} pending={pending} onError={showError} />}
+        {tab === "avisos" && <AlertsPanel siteConfig={settings.siteConfig} push={data.push} pushDevices={data.pushDevices} run={run} pending={pending} onError={showError} />}
         {tab === "textos" && <TextsForm saved={settings.texts} run={run} pending={pending} />}
         {tab === "calendario" && <CalendarPanel appointments={appointments} barbers={barbers} blocks={data.blocks} schedule={settings.schedule} today={today} />}
         {tab === "bloqueos" && <BlocksPanel blocks={data.blocks} barbers={barbers} appointments={appointments} today={today} run={run} pending={pending} />}
@@ -574,6 +614,7 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
         {tab === "resenas" && <ReviewsPanel reviews={data.reviews} run={run} pending={pending} />}
         {tab === "apariencia" && <BrandPanel saved={settings.theme} brandName={brandName} brandTagline={resolveTexts(settings.texts).brandTagline} run={run} pending={pending} onError={showError} />}
       </main>
+      <LiveAlerts alerts={live.alerts} texts={siteTexts} brand={`${brandName.replace(/\.$/, "")} ${siteTexts.brandTagline}`.trim()} address={`${settings.address}, ${settings.commune}, ${settings.city}`} onDismiss={live.dismiss} onOpen={() => openTab("reservas")} />
       {notice && <p className={`admin-notice ${notice.ok ? "ok" : "error"}`} role="status">{notice.text}</p>}
     </div>
   );

@@ -16,6 +16,10 @@ export type SiteSettings = {
   visitImage: string;
   texts: Record<string, string>;
   theme: Record<string, unknown>;
+  /** Server only: stripped before the settings reach the public page. */
+  clubConfig?: Record<string, unknown>;
+  /** Admin panel only: the gallery, social links and alerts read out of clubConfig. */
+  siteConfig?: Record<string, unknown>;
 };
 
 // Index 0 is Sunday, matching Date#getUTCDay.

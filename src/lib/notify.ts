@@ -9,7 +9,7 @@ import { formatDate, formatPrice, toMobile } from "@/lib/booking";
 
 /** How a person was told about a reservation: by email, by SMS, an attempt that failed, or nothing to send with. */
 export type Notice = "email" | "sms" | "failed" | "none";
-type Outcome = "sent" | "failed" | "off";
+export type Outcome = "sent" | "failed" | "off";
 
 export type Booking = {
   id: number;
@@ -42,8 +42,8 @@ export function smsReady() {
 
 // Reservations are open to anyone, so the number of messages per hour is capped: a flood of fake
 // reservations cannot turn the shop's mail account into a spam source or run up an SMS bill.
-const recent: Record<"mail" | "sms", number[]> = { mail: [], sms: [] };
-function underLimit(kind: "mail" | "sms", max: number) {
+const recent: Record<"mail" | "sms" | "whatsapp", number[]> = { mail: [], sms: [], whatsapp: [] };
+function underLimit(kind: "mail" | "sms" | "whatsapp", max: number) {
   const cutoff = Date.now() - 60 * 60 * 1000;
   recent[kind] = recent[kind].filter((time) => time > cutoff);
   if (recent[kind].length >= max) return false;
@@ -198,4 +198,49 @@ export async function notifyBarber(email: string, booking: Booking, shop: Shop, 
   const attachment = receipt ? { filename: `pantallazo-reserva-${reference(booking.id)}.${extension}`, content: receipt.image, contentType: receipt.mimeType } : undefined;
   const outcome = await sendMail(email, message.subject, message.text, attachment);
   return outcome === "sent" ? "email" : outcome === "failed" ? "failed" : "none";
+}
+
+/** The 6-digit code that lets a customer into the club. True only when the email really went out. */
+export async function sendClubCode(email: string, code: string, brand: string, name?: string): Promise<boolean> {
+  const greeting = name ? `Hola ${oneLine(name).split(" ")[0]}:` : "Hola:";
+  const text = [greeting, "", `Tu código para entrar al club de ${brand} es:`, "", `    ${code}`, "", "Vence en 10 minutos y solo sirve una vez.", "Si no lo pediste, puedes ignorar este correo.", "", brand].join("\n");
+  return (await sendMail(email, `${code} es tu código para el club de ${brand}`, text)) === "sent";
+}
+
+// Optional WhatsApp alert to the owner through CallMeBot (free, personal use). It is configured in the
+// admin panel with the owner's number and the apikey CallMeBot sends them; without both, nothing is sent.
+export type OwnerWhatsApp = { phone: string; apikey: string };
+
+export function ownerWhatsAppReady(config: OwnerWhatsApp) {
+  return Boolean(toMobile(config.phone) && /^[\w-]{4,80}$/.test(config.apikey));
+}
+
+export function ownerAlertText(booking: Pick<Booking, "id" | "service" | "barber" | "date" | "time" | "customerName" | "customerPhone" | "price">, brand: string) {
+  return [
+    `Nueva reserva Nº ${reference(booking.id)} en ${brand}`,
+    `${oneLine(booking.customerName)} · ${oneLine(booking.customerPhone)}`,
+    `${booking.service} con ${booking.barber}`,
+    `${formatDate(booking.date, { weekday: "short", day: "numeric", month: "short" })}, ${booking.time} hrs · ${formatPrice(booking.price)}`,
+  ].join("\n");
+}
+
+/** Sends one WhatsApp message to the owner. Returns "off" when it is not configured. */
+export async function sendOwnerWhatsApp(config: OwnerWhatsApp, text: string): Promise<Outcome> {
+  if (!ownerWhatsAppReady(config)) return "off";
+  if (!underLimit("whatsapp", 60)) {
+    console.error("WhatsApp alert not sent: hourly limit reached");
+    return "failed";
+  }
+  const params = new URLSearchParams({ phone: toMobile(config.phone) ?? "", text: text.slice(0, 900), apikey: config.apikey });
+  try {
+    const response = await fetch(`https://api.callmebot.com/whatsapp.php?${params}`, { signal: AbortSignal.timeout(15_000), cache: "no-store" });
+    const body = (await response.text()).slice(0, 400);
+    // CallMeBot answers 200 with an HTML page; errors say so in the text.
+    if (response.ok && !/error|invalid|not\s+(?:active|valid)/i.test(body)) return "sent";
+    console.error("WhatsApp alert error:", response.status, body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 160));
+    return "failed";
+  } catch (error) {
+    console.error("WhatsApp alert error:", error instanceof Error ? error.message : error);
+    return "failed";
+  }
 }

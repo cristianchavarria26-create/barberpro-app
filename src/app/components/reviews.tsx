@@ -67,7 +67,16 @@ export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]
             ))}
           </div>
         ) : (
-          t.reviewsEmpty && <p className="site-empty">{t.reviewsEmpty}</p>
+          !open && status !== "sent" && (
+            <div className="reviews-empty-cta">
+              <span className="reviews-empty-stars" aria-hidden="true">{FIVE.map((n) => <Star key={n} size={22} fill="currentColor" />)}</span>
+              <div>
+                {t.reviewsEmptyTitle && <h3>{t.reviewsEmptyTitle}</h3>}
+                {t.reviewsEmpty && <p>{t.reviewsEmpty}</p>}
+              </div>
+              <button type="button" className="button button-gold" onClick={() => setOpen(true)}>{t.reviewsButton} <ArrowUpRight size={16} /></button>
+            </div>
+          )
         )}
 
         {status === "sent" ? (

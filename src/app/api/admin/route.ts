@@ -5,7 +5,11 @@ import * as admin from "@/lib/admin";
 import { adminExists, destroySession, getAdmin } from "@/lib/auth";
 import { addDays, todayInChile } from "@/lib/booking";
 import { getSettings } from "@/lib/data";
+import * as club from "@/lib/club-admin";
 import { mailReady, smsReady } from "@/lib/notify";
+import { addPushSubscription, pushPublicKey, pushReady, removePushSubscriptions } from "@/lib/push";
+import { resolveClubConfig } from "@/lib/club-config";
+import { resolveSiteConfig } from "@/lib/site-config";
 import { monthStats } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +42,7 @@ async function panelData(email: string) {
         hasReceipt: sql<boolean>`${appointments.receiptImageId} is not null`,
         customerNotice: appointments.customerNotice,
         barberNotice: appointments.barberNotice,
+        club: sql<boolean>`${appointments.clubMemberId} is not null`,
       })
       .from(appointments)
       .orderBy(desc(appointments.appointmentDate), desc(appointments.appointmentTime))
@@ -55,10 +60,16 @@ async function panelData(email: string) {
       .orderBy(asc(blocks.startDate), asc(blocks.startTime), asc(blocks.id))
       .limit(300),
   ]);
+  const extra = resolveSiteConfig(settings.clubConfig);
+  const latestId = await club.latestAppointmentId();
   return {
     state: "ready",
     email,
-    settings,
+    // Device subscriptions stay on the server; the panel only needs to know how many there are.
+    settings: { ...settings, clubConfig: resolveClubConfig(settings.clubConfig), siteConfig: { ...extra, push: [] } },
+    pushDevices: extra.push.length,
+    push: { ready: pushReady(), publicKey: pushPublicKey() },
+    latestAppointmentId: latestId,
     services: serviceRows,
     barbers: barberRows,
     appointments: appointmentRows,
@@ -134,6 +145,33 @@ export async function POST(request: Request) {
         return reply(await admin.saveBlock(input));
       case "deleteBlock":
         return reply(await admin.deleteBlock(body.id));
+      case "poll":
+        return json({ ok: true, ...(await club.newBookings(body.since)) });
+      case "clubMembers":
+        return json({ ok: true, members: await club.listMembers() });
+      case "clubBonus":
+        return reply(await club.adjustBonus(body.id, body.delta));
+      case "clubRedeem":
+        return reply(await club.redeemReward(body.id, body.tier, body.undo === true));
+      case "clubNotes":
+        return reply(await club.saveMemberNotes(body.id, body.notes));
+      case "saveClubConfig":
+        return reply(await club.saveClubConfig(input));
+      case "saveGallery":
+        return reply(await club.saveGallery(body.gallery));
+      case "saveSocial":
+        return reply(await club.saveSocial(input));
+      case "saveOwnerAlerts":
+        return reply(await club.saveOwnerAlerts(input));
+      case "testOwnerAlerts":
+        return reply(await club.testOwnerAlerts());
+      case "testPush":
+        return reply(await club.testPush());
+      case "pushSubscribe":
+        return (await addPushSubscription(body.subscription)) ? json({ ok: true }) : json({ ok: false, error: "Este navegador no entregó una suscripción válida." }, 400);
+      case "pushUnsubscribe":
+        await removePushSubscriptions(typeof body.endpoint === "string" ? [body.endpoint] : []);
+        return json({ ok: true });
       default:
         return json({ ok: false, error: "Solicitud no válida." }, 400);
     }

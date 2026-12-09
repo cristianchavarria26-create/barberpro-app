@@ -1,11 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
 import { after } from "next/server";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appointments, barbers } from "@/db/schema";
+import { appointments, barbers, clubMembers } from "@/db/schema";
 import { isBlocked, isDateInRange, isEmail, isPastTime, isValidTime, overlaps, timeSlots, weekday } from "@/lib/booking";
 import { getBlocks, getSiteData } from "@/lib/data";
-import { notifyBarber, notifyCustomer, type Booking, type Notice } from "@/lib/notify";
+import { CLUB_COOKIE, memberFromToken } from "@/lib/club";
+import { notifyBarber, notifyCustomer, ownerAlertText, sendOwnerWhatsApp, type Booking, type Notice } from "@/lib/notify";
+import { sendOwnerPush } from "@/lib/push";
+import { resolveSiteConfig } from "@/lib/site-config";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +24,7 @@ export async function POST(request: Request) {
   // Kept on one line: a name is shown in the panel and used in the messages that go out.
   const name = typeof body.name === "string" ? body.name.replace(/\s+/g, " ").trim() : "";
   const phone = typeof body.phone === "string" ? body.phone.trim() : "";
-  const email = typeof body.email === "string" ? body.email.trim() : "";
+  let email = typeof body.email === "string" ? body.email.trim() : "";
   const phoneDigits = phone.replace(/\D/g, "");
 
   try {
@@ -36,6 +40,10 @@ export async function POST(request: Request) {
     ) {
       return Response.json({ error: "Revisa tu fecha, horario y datos de contacto antes de continuar." }, { status: 400 });
     }
+
+    // A signed-in club member's reservation counts on their card. Their email fills in when left empty.
+    const member = site.club.enabled ? await memberFromToken((await cookies()).get(CLUB_COOKIE)?.value).catch(() => null) : null;
+    if (member && !email) email = member.email;
 
     // One fixed deposit for every service, set by the owner. It is read here, never taken from the browser.
     const deposit = site.settings.depositAmount;
@@ -80,6 +88,7 @@ export async function POST(request: Request) {
         customerName: name,
         customerPhone: phone,
         customerEmail: email || null,
+        clubMemberId: member?.id ?? null,
       }).returning({ id: appointments.id });
       return { id: appointment.id, barber: barber.name, barberId: barber.id };
     });
@@ -101,7 +110,17 @@ export async function POST(request: Request) {
       address: `${site.settings.address}, ${site.settings.commune}, ${site.settings.city}`,
       phone: site.settings.phone,
     };
+    const extra = resolveSiteConfig(site.settings.clubConfig);
     after(async () => {
+      // The owner hears about every online reservation: on WhatsApp (CallMeBot) and as a push
+      // notification on their devices, when either is set up. Each one fails on its own.
+      const alert = ownerAlertText(booking, shop.brand);
+      await Promise.allSettled([
+        sendOwnerWhatsApp({ phone: extra.ownerAlerts.callmebotPhone, apikey: extra.ownerAlerts.callmebotKey }, alert),
+        sendOwnerPush(extra.push, { title: `Nueva reserva · ${time} hrs`, body: alert.split("\n").slice(1).join("\n"), url: "/admin", tag: `reserva-${created.id}` }, site.settings.email),
+        // A member's missing name or phone is completed from the reservation.
+        member && !member.phone ? db.update(clubMembers).set({ phone }).where(eq(clubMembers.id, member.id)) : Promise.resolve(),
+      ]);
       try {
         const notices: { customerNotice: Notice; barberNotice?: Notice } = { customerNotice: await notifyCustomer(booking, shop) };
         // With a deposit, the barber hears about it when the payment screenshot arrives; without one, right away.
@@ -113,7 +132,7 @@ export async function POST(request: Request) {
     });
 
     return Response.json(
-      { id: created.id, barber: created.barber, service: service.name, date, time, duration: service.duration, price: service.price, deposit, token, instructions, paidToBarber: deposit > 0 && own !== "" },
+      { id: created.id, barber: created.barber, service: service.name, date, time, duration: service.duration, price: service.price, deposit, token, instructions, paidToBarber: deposit > 0 && own !== "", club: Boolean(member) },
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

@@ -118,3 +118,16 @@ export function themeVars(theme: Theme): Record<string, string> {
 export function themeCss(theme: Theme) {
   return `:root{${Object.entries(themeVars(theme)).map(([name, value]) => `${name}:${value}`).join(";")}}`;
 }
+
+/** The font files each typeface needs, so the page can start downloading the chosen ones early. */
+export const FONT_FILES: Record<string, string[]> = {
+  barlow: ["/fonts/barlow-condensed-800.woff2"],
+  bebas: ["/fonts/bebas-neue.woff2"],
+  oswald: ["/fonts/oswald.woff2"],
+  anton: ["/fonts/anton.woff2"],
+  fjalla: ["/fonts/fjalla-one.woff2"],
+  dm: ["/fonts/dm-sans.woff2"],
+  inter: ["/fonts/inter.woff2"],
+  manrope: ["/fonts/manrope.woff2"],
+  lora: ["/fonts/lora.woff2"],
+};

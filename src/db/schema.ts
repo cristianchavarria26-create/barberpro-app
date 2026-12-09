@@ -27,6 +27,10 @@ export const settings = pgTable("settings", {
   texts: jsonb("texts").$type<Record<string, string>>().notNull().default({}),
   // Colours, typefaces, shapes and logo chosen by the owner; anything missing uses the original design.
   theme: jsonb("theme").$type<Record<string, unknown>>().notNull().default({}),
+  // The owner's extra configuration, one JSON object: the customer club (on/off, texts, visits per reward;
+  // see lib/club-config) plus the photo gallery, social links and owner alerts (see lib/site-config).
+  // It is never sent to the public page as is: each part is read through its resolve function.
+  clubConfig: jsonb("club_config").$type<Record<string, unknown>>().notNull().default({}),
 });
 
 export const services = pgTable("services", {
@@ -48,6 +52,8 @@ export const barbers = pgTable("barbers", {
   // Where this barber receives their reservations and the customers' payment screenshots.
   email: varchar("email", { length: 160 }).notNull().default(""),
   active: boolean("active").notNull().default(true),
+  // Reserved for each barber's own hours. Not used yet; kept so the schema matches existing databases.
+  schedule: jsonb("schedule"),
 });
 
 export const appointments = pgTable(
@@ -74,9 +80,14 @@ export const appointments = pgTable(
     customerName: varchar("customer_name", { length: 100 }).notNull(),
     customerPhone: varchar("customer_phone", { length: 30 }).notNull(),
     customerEmail: varchar("customer_email", { length: 160 }),
+    // The club member who made the reservation while signed in. Empty for guests.
+    clubMemberId: integer("club_member_id").references(() => clubMembers.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("appointments_date_barber_idx").on(table.appointmentDate, table.barberId)],
+  (table) => [
+    index("appointments_date_barber_idx").on(table.appointmentDate, table.barberId),
+    index("appointments_club_member_idx").on(table.clubMemberId),
+  ],
 );
 
 export const images = pgTable("images", {
@@ -127,4 +138,46 @@ export const blocks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [index("blocks_dates_idx").on(table.startDate, table.endDate)],
+);
+
+// The customer club: free membership with an email login (a 6-digit code, no password).
+export const clubMembers = pgTable("club_members", {
+  id: serial("id").primaryKey(),
+  email: varchar("email", { length: 160 }).notNull().unique("club_members_email_key"),
+  name: varchar("name", { length: 100 }).notNull(),
+  phone: varchar("phone", { length: 30 }).notNull().default(""),
+  preferredStyle: varchar("preferred_style", { length: 240 }).notNull().default(""),
+  // Private notes from the shop ("fade 2 a los lados, tijera arriba"). Never shown to the member.
+  barberNotes: text("barber_notes").notNull().default(""),
+  // Visits added (or removed) by hand by the owner, on top of the ones counted from reservations.
+  bonusVisits: integer("bonus_visits").notNull().default(0),
+  // How many first-tier and second-tier rewards the member has already used.
+  rewardsRedeemed: integer("rewards_redeemed").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  tier2RewardsRedeemed: integer("tier2_rewards_redeemed").notNull().default(0),
+});
+
+export const clubLoginCodes = pgTable(
+  "club_login_codes",
+  {
+    id: serial("id").primaryKey(),
+    email: varchar("email", { length: 160 }).notNull(),
+    // Only a hash of the code is kept.
+    codeHash: varchar("code_hash", { length: 64 }).notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("club_login_codes_email_idx").on(table.email, table.expiresAt)],
+);
+
+export const clubSessions = pgTable(
+  "club_sessions",
+  {
+    tokenHash: varchar("token_hash", { length: 64 }).primaryKey(),
+    memberId: integer("member_id").notNull().references(() => clubMembers.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("club_sessions_member_idx").on(table.memberId)],
 );

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, MapPin, Scissors, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Crown, MapPin, Scissors, Upload, X } from "lucide-react";
+import { WhatsAppIcon, whatsappLink } from "@/app/components/whatsapp";
 import { savePending, type Confirmation, type Pending } from "@/app/components/pending";
 import { addDays, formatDate, formatPrice, todayInChile, type BarberItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
@@ -17,6 +18,10 @@ type Props = {
   texts: Texts;
   /** Reopens a reservation made earlier on this device, straight at the "upload your receipt" screen. */
   resume?: Pending;
+  /** The signed-in club member: their details are filled in and the visit counts on their card. */
+  member?: { name: string; phone: string; email: string } | null;
+  clubEnabled?: boolean;
+  onJoinClub?: (prefill: { email: string; name: string; phone: string }) => void;
   onClose: () => void;
 };
 type Transfer = { reference: string; barber: string; instructions: string; paidToBarber: boolean };
@@ -51,7 +56,7 @@ function DepositBox({ t, price, deposit, phone, transfer }: { t: Texts; price: n
   );
 }
 
-export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, onClose }: Props) {
+export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, member, clubEnabled, onJoinClub, onClose }: Props) {
   const resumed = Boolean(resume);
   const [serviceId, setServiceId] = useState(selection.serviceId);
   const [barberId, setBarberId] = useState<number | "any">(selection.barberId);
@@ -64,9 +69,9 @@ export default function BookingModal({ selection, services, barbers, settings, t
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [step, setStep] = useState<"schedule" | "details" | "success">(resume ? "success" : "schedule");
-  const [name, setName] = useState(resume?.name ?? "");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(resume?.name ?? member?.name ?? "");
+  const [phone, setPhone] = useState(resume ? "" : member?.phone ?? "");
+  const [email, setEmail] = useState(resume ? "" : member?.email ?? "");
   const [accepted, setAccepted] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(resume?.confirmation ?? null);
   const [uploading, setUploading] = useState(false);
@@ -252,6 +257,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
           <form onSubmit={submitReservation} className="details-step">
             <button type="button" className="back-link" onClick={() => { setError(""); setStep("schedule"); }}><ArrowLeft size={15} /> {t.modalBack}</button>
             <div className="reservation-summary"><div className="summary-icon"><Scissors size={21} /></div><div><strong>{service.name}</strong><span>{formatDate(date)} · {time} hrs</span><span>{barberId === "any" ? t.modalFirstBarber : barbers.find((item) => item.id === barberId)?.name} · {service.duration} min</span></div><b>{formatPrice(service.price)}</b></div>
+            {member && <p className="club-booking-badge"><Crown size={16} aria-hidden="true" /> Reservas como socio del club: esta visita suma a tu tarjeta.</p>}
             {t.modalDetailsTitle && <h3>{t.modalDetailsTitle}</h3>}
             {t.modalDetailsText && <p className="details-help">{t.modalDetailsText}</p>}
             <div className="customer-fields"><label>{t.modalName} <input required minLength={2} maxLength={100} placeholder={t.modalNameExample} aria-label="Nombre completo" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label><label>{t.modalPhone} <input required type="tel" maxLength={30} placeholder={t.modalPhoneExample} aria-label="Teléfono" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label><label>{t.modalEmail} <span>{t.modalOptional}</span><input type="email" maxLength={160} placeholder={t.modalEmailExample} aria-label="Correo electrónico" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label></div>
@@ -295,7 +301,21 @@ export default function BookingModal({ selection, services, barbers, settings, t
                 {receiptError && <p className="form-error" role="alert">{receiptError}</p>}
               </div>
             )}
-            <div className="success-actions"><button className="button button-dark" onClick={downloadCalendar}>{t.modalCalendar} <CalendarDays size={16} /></button><button className="success-close" onClick={onClose}>{t.modalClose}</button></div>
+            {clubEnabled && !member && onJoinClub && (
+              <div className="club-post-booking">
+                <div className="club-post-copy"><strong><Crown size={14} aria-hidden="true" /> ¿AÚN NO ERES SOCIO?</strong><span>Únete gratis al club con {email ? <b>{email}</b> : "tu correo"} y <b>esta visita se suma a tu tarjeta</b> de premios.</span></div>
+                <button type="button" className="button button-gold" onClick={() => onJoinClub({ email, name, phone })}>UNIRME GRATIS <ArrowRight size={15} /></button>
+              </div>
+            )}
+            <div className="success-actions">
+              <button className="button button-dark" onClick={downloadCalendar}>{t.modalCalendar} <CalendarDays size={16} /></button>
+              {whatsappLink(settings.phone, "") && (
+                <a className="button button-whatsapp" href={whatsappLink(settings.phone, fill(t.waAfterBooking, { marca: brandFull, reserva: reference, servicio: confirmation.service, fecha: formatDate(confirmation.date), hora: confirmation.time, barbero: confirmation.barber }))} target="_blank" rel="noopener noreferrer">
+                  {t.waAfterBookingButton} <WhatsAppIcon size={16} />
+                </a>
+              )}
+              <button className="success-close" onClick={onClose}>{t.modalClose}</button>
+            </div>
           </div>
         )}
       </div>
