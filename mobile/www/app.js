@@ -1,0 +1,256 @@
+// BarberPro Barberos — app shell (Capacitor, Android).
+// It shows the barbershop site's portal (/barbero) full screen, lets the barber change the site address,
+// and turns new reservations into notifications: every minute while the app is open, and about every
+// 15 minutes in the background through @capacitor/background-runner. Native push (Firebase Cloud
+// Messaging) is prepared but only starts if the app is built with Firebase (see registerNativePush).
+(function () {
+  "use strict";
+  var config = window.BARBERPRO_CONFIG || {};
+  var DEFAULT_URL = (config.serverUrl || "https://barberpro-app-omega.vercel.app").replace(/\/+$/, "");
+  var RUNNER = config.runnerLabel || "cl.barberpro.barberos.check";
+  var FOREGROUND_MS = 60 * 1000;
+
+  var Cap = window.Capacitor || null;
+  var P = (Cap && Cap.Plugins) || {};
+  var isNative = Boolean(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { url: DEFAULT_URL, token: "", latestId: 0, timer: null };
+
+  // ——— Storage (Capacitor Preferences, falling back to localStorage in a browser) ———
+  function getPref(key) {
+    if (P.Preferences) return P.Preferences.get({ key: key }).then(function (r) { return r.value || ""; });
+    try { return Promise.resolve(localStorage.getItem(key) || ""); } catch (e) { return Promise.resolve(""); }
+  }
+  function setPref(key, value) {
+    if (P.Preferences) return P.Preferences.set({ key: key, value: String(value) });
+    try { localStorage.setItem(key, String(value)); } catch (e) { /* ignore */ }
+    return Promise.resolve();
+  }
+
+  function cleanUrl(value) {
+    var text = String(value || "").trim().replace(/\/+$/, "");
+    if (!text) return "";
+    if (!/^https?:\/\//i.test(text)) text = "https://" + text;
+    try {
+      var parsed = new URL(text);
+      if (parsed.protocol !== "https:") return "";
+      return parsed.origin + parsed.pathname.replace(/\/barbero\/?$/, "").replace(/\/+$/, "");
+    } catch (e) { return ""; }
+  }
+
+  // ——— Screens ———
+  function showScreen(title, text, opts) {
+    opts = opts || {};
+    $("portal").hidden = !opts.keepPortal;
+    $("screen").hidden = false;
+    $("screen-title").textContent = title;
+    $("screen-text").textContent = text;
+    $("spinner").hidden = !opts.loading;
+    $("screen-actions").hidden = Boolean(opts.loading);
+  }
+  function showPortal() {
+    $("screen").hidden = true;
+    $("portal").hidden = false;
+  }
+
+  /** Is there a barber portal at this address? → "ok", "missing" (404 / another site) or "offline". */
+  function checkServer(url) {
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timeout = setTimeout(function () { if (controller) controller.abort(); }, 15000);
+    return fetch(url + "/api/barbero", { method: "GET", cache: "no-store", signal: controller ? controller.signal : undefined })
+      .then(function (response) {
+        if (response.status === 404) return "missing";
+        return response.json().then(function (data) { return data && data.portal === "barberpro-barberos" ? "ok" : "missing"; }, function () { return "missing"; });
+      })
+      .catch(function () { return "offline"; })
+      .finally(function () { clearTimeout(timeout); });
+  }
+
+  function openPortal() {
+    showScreen("BarberPro Barberos", "Conectando con " + state.url.replace(/^https:\/\//, "") + "…", { loading: true });
+    return checkServer(state.url).then(function (result) {
+      if (result === "ok") {
+        var frame = $("portal");
+        var target = state.url + "/barbero?app=1";
+        if (frame.getAttribute("src") !== target) frame.setAttribute("src", target);
+        showPortal();
+        return;
+      }
+      if (result === "missing") {
+        showScreen(
+          "Portal aún no disponible",
+          "Este sitio todavía no tiene el portal de barberos. Se activa cuando el dueño publica la nueva versión del sitio. Revisa la dirección o vuelve a intentarlo más tarde.",
+          {}
+        );
+        return;
+      }
+      showScreen("Sin conexión", "No pudimos conectar con " + state.url.replace(/^https:\/\//, "") + ". Revisa tu internet e inténtalo de nuevo.", {});
+    });
+  }
+
+  // ——— Notifications ———
+  function notifyPermission() {
+    if (!P.LocalNotifications) return Promise.resolve("unavailable");
+    return P.LocalNotifications.checkPermissions().then(function (r) { return r.display; }, function () { return "unavailable"; });
+  }
+  function requestNotifyPermission() {
+    if (!P.LocalNotifications) return Promise.resolve("unavailable");
+    var asks = [P.LocalNotifications.requestPermissions().then(function (r) { return r.display; })];
+    if (P.BackgroundRunner) asks.push(P.BackgroundRunner.requestPermissions({ apis: ["notifications"] }).catch(function () { return null; }));
+    return Promise.all(asks).then(function (results) { return results[0]; }, function () { return "denied"; });
+  }
+  function refreshNotifyStatus() {
+    notifyPermission().then(function (value) {
+      $("notify-status").textContent =
+        value === "granted" ? (state.token ? "Activados: te avisaremos de cada reserva nueva." : "Permiso dado. Entra al portal con tu correo para empezar a recibir avisos.")
+        : value === "unavailable" ? "Los avisos solo funcionan en la app instalada en Android."
+        : "Desactivados. Toca «Activar avisos» y acepta el permiso.";
+    });
+  }
+  function showNotifications(bookings) {
+    if (!P.LocalNotifications || !bookings.length) return;
+    var list = bookings.map(function (item) {
+      var text = window.BarberProFormat.bookingText(item);
+      return { id: Number(item.id) % 2000000000, title: text.title, body: text.body, autoCancel: true };
+    });
+    P.LocalNotifications.schedule({ notifications: list }).catch(function () { /* permission missing */ });
+  }
+
+  /** Hands address, session and last reservation seen to the background runner. */
+  function configureRunner(reset) {
+    if (!P.BackgroundRunner) return;
+    P.BackgroundRunner.dispatchEvent({ label: RUNNER, event: "configure", details: { url: state.url, token: state.token, latestId: state.latestId, reset: Boolean(reset) } }).catch(function () { /* runner missing */ });
+  }
+
+  function pollNow() {
+    if (!state.token) return;
+    fetch(state.url + "/api/barbero/poll?after=" + state.latestId, { cache: "no-store", headers: { Authorization: "Bearer " + state.token } })
+      .then(function (response) {
+        if (response.status === 401) { signedOut(); return null; }
+        return response.ok ? response.json() : null;
+      })
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        var latest = Number(data.latestId || 0);
+        if (state.latestId > 0) showNotifications(data.bookings || []);
+        if (latest > state.latestId) {
+          state.latestId = latest;
+          setPref("latestId", latest);
+          configureRunner(false);
+        }
+      })
+      .catch(function () { /* offline: next round */ });
+  }
+  function startPolling() {
+    stopPolling();
+    pollNow();
+    state.timer = setInterval(pollNow, FOREGROUND_MS);
+  }
+  function stopPolling() { if (state.timer) clearInterval(state.timer); state.timer = null; }
+
+  function signedIn(token, latestId) {
+    if (!token) return;
+    var changed = token !== state.token;
+    state.token = token;
+    if (Number(latestId) > state.latestId) state.latestId = Number(latestId);
+    setPref("token", token);
+    setPref("latestId", state.latestId);
+    configureRunner(changed);
+    if (changed) {
+      requestNotifyPermission().then(refreshNotifyStatus);
+      registerNativePush();
+    }
+    startPolling();
+  }
+  function signedOut() {
+    state.token = "";
+    setPref("token", "");
+    configureRunner(false);
+    stopPolling();
+  }
+
+  // ——— Native push (FCM), ready but optional ———
+  // Works only when the app is built with @capacitor/push-notifications and a google-services.json
+  // from the owner's Firebase project, and the site has FCM_SERVICE_ACCOUNT. Without them it does nothing.
+  function registerNativePush() {
+    var Push = P.PushNotifications;
+    if (!Push || !config.fcm) return;
+    Push.addListener("registration", function (token) {
+      fetch(state.url + "/api/barbero", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.token }, body: JSON.stringify({ action: "registerDevice", token: token.value, platform: "android" }) }).catch(function () {});
+    });
+    Push.requestPermissions().then(function (r) { if (r.receive === "granted") Push.register(); }).catch(function () {});
+  }
+
+  // ——— Messages from the portal (only from the configured site) ———
+  window.addEventListener("message", function (event) {
+    var expected;
+    try { expected = new URL(state.url).origin; } catch (e) { return; }
+    if (event.origin !== expected || !event.data || event.data.source !== "barberpro-portal") return;
+    if (event.data.type === "session") signedIn(String(event.data.token || ""), Number(event.data.latestId || 0));
+    else if (event.data.type === "logout") signedOut();
+    else if (event.data.type === "openSettings") openSettings();
+  });
+
+  // ——— Settings ———
+  function openSettings() {
+    $("server-url").value = state.url;
+    $("settings-error").hidden = true;
+    $("settings").hidden = false;
+    refreshNotifyStatus();
+  }
+  function closeSettings() { $("settings").hidden = true; }
+
+  $("open-settings").addEventListener("click", openSettings);
+  $("close-settings").addEventListener("click", closeSettings);
+  $("retry").addEventListener("click", openPortal);
+  $("reset-url").addEventListener("click", function () { $("server-url").value = DEFAULT_URL; });
+  $("enable-notify").addEventListener("click", function () { requestNotifyPermission().then(refreshNotifyStatus); });
+  $("test-notify").addEventListener("click", function () {
+    showNotifications([{ id: 1999999999, customerName: "Juan Pérez", serviceName: "Corte clásico", date: new Date().toISOString().slice(0, 10), time: "16:00" }]);
+  });
+  $("save-url").addEventListener("click", function () {
+    var url = cleanUrl($("server-url").value);
+    var error = $("settings-error");
+    if (!url) { error.textContent = "Escribe una dirección que empiece con https://"; error.hidden = false; return; }
+    var button = $("save-url");
+    button.disabled = true;
+    button.textContent = "Probando…";
+    checkServer(url).then(function (result) {
+      button.disabled = false;
+      button.textContent = "Probar y guardar";
+      if (result !== "ok") {
+        error.textContent = result === "missing"
+          ? "Ese sitio todavía no tiene el portal de barberos (o no es un sitio BarberPro). Revisa la dirección."
+          : "No pudimos conectar con esa dirección. Revisa tu internet y la dirección.";
+        error.hidden = false;
+        return;
+      }
+      var changed = url !== state.url;
+      state.url = url;
+      setPref("serverUrl", url);
+      if (changed) { signedOut(); state.latestId = 0; setPref("latestId", 0); configureRunner(true); $("portal").removeAttribute("src"); }
+      closeSettings();
+      openPortal();
+    });
+  });
+
+  // ——— App lifecycle ———
+  if (P.App) {
+    P.App.addListener("appStateChange", function (s) { if (s.isActive) { if (state.token) startPolling(); } else stopPolling(); });
+    P.App.addListener("backButton", function () {
+      if (!$("settings").hidden) { closeSettings(); return; }
+      P.App.minimizeApp();
+    });
+  }
+
+  Promise.all([getPref("serverUrl"), getPref("token"), getPref("latestId")]).then(function (values) {
+    state.url = cleanUrl(values[0]) || DEFAULT_URL;
+    state.token = values[1] || "";
+    state.latestId = Number(values[2] || 0);
+    if (state.token) { configureRunner(false); startPolling(); }
+    openPortal();
+  });
+
+  if (!isNative) console.info("BarberPro Barberos: abierto fuera de la app; los avisos solo funcionan en Android.");
+})();

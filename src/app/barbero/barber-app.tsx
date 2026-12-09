@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Ban, Bell, CalendarDays, Check, Clock3, LogOut, Mail, Phone, Plus, RefreshCw, Scissors, Trash2, Upload, UserRound, X } from "lucide-react";
+import { Ban, Bell, CalendarDays, Check, Clock3, LogOut, Mail, Phone, Plus, RefreshCw, Scissors, Settings, Trash2, Upload, UserRound, X } from "lucide-react";
 import { WhatsAppIcon } from "@/app/components/whatsapp";
 import { DAY_NAMES, WEEK_ORDER, formatDate, formatPrice, toMobile, type DaySchedule } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
@@ -99,6 +99,7 @@ function Login({ brand, onDone }: { brand: string; onDone: (data: Data) => void 
         {brand && <p className="bp-kicker">{brand}</p>}
         <h1>Portal de barberos</h1>
         <p className="bp-muted">Tu agenda, tus horarios y avisos de cada reserva nueva. Entra con el correo que el local registró para ti.</p>
+        {appMode() && <button type="button" className="bp-link" onClick={() => tellApp({ type: "openSettings" })}>Ajustes de la app (dirección del sitio)</button>}
         {step === "email" ? (
           <form onSubmit={request} className="bp-form">
             <label className="bp-label">Tu correo
@@ -377,6 +378,7 @@ export default function BarberApp({ brand }: { brand: string }) {
           <strong>Hola, {data.profile.name.split(" ")[0]}</strong>
         </div>
         <div className="bp-header-actions">
+          {appMode() && <button type="button" className="bp-icon-btn light" aria-label="Ajustes de la app" onClick={() => tellApp({ type: "openSettings" })}><Settings size={17} /></button>}
           <button type="button" className="bp-icon-btn light" aria-label="Actualizar" onClick={() => { setFresh(0); void load(); }}><RefreshCw size={17} />{fresh > 0 && <span className="bp-dot">{fresh}</span>}</button>
           <button type="button" className="bp-icon-btn light" aria-label="Salir" onClick={() => { void call("logout").then(signOut); }}><LogOut size={17} /></button>
         </div>

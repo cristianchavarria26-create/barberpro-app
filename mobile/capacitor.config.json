@@ -1,0 +1,28 @@
+{
+  "appId": "cl.barberpro.barberos",
+  "appName": "BarberPro Barberos",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["*"]
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "BarberPro": {
+      "serverUrl": "https://barberpro-app-omega.vercel.app"
+    },
+    "LocalNotifications": {
+      "iconColor": "#cfa16b"
+    },
+    "BackgroundRunner": {
+      "label": "cl.barberpro.barberos.check",
+      "src": "runners/check.js",
+      "event": "checkBookings",
+      "repeat": true,
+      "interval": 15,
+      "autoStart": true
+    }
+  }
+}

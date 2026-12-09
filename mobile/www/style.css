@@ -1,0 +1,29 @@
+:root{--dark:#181915;--paper:#f3f1ea;--gold:#cfa16b;--gold-deep:#88653c}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--dark);color:var(--paper);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+#portal{position:fixed;inset:0;width:100%;height:100%;border:0;background:var(--paper)}
+.screen,.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+.sheet{z-index:10;background:#000c;overflow-y:auto;place-items:start center}
+[hidden]{display:none!important}
+.card{width:min(440px,100%);background:#22231e;border:1px solid #ffffff14;border-top:3px solid var(--gold);border-radius:14px;padding:26px 22px;text-align:left}
+.screen .card{text-align:center}
+.logo{display:grid;place-items:center;width:58px;height:58px;margin:0 auto 14px;border:1px solid var(--gold);color:var(--gold);font-size:28px;transform:rotate(-42deg)}
+h1,h2{margin:0 0 8px;font-size:26px;letter-spacing:.02em;text-transform:uppercase}
+h3{margin:0 0 6px;font-size:16px}
+p{margin:0 0 14px;line-height:1.55;color:#e4e0d4;font-size:15px}
+.hint{font-size:13px;color:#c9c5b8}
+.hint code{color:var(--gold)}
+.version{margin:14px 0 0;text-align:center}
+.label{display:block;margin-bottom:6px;font-size:13px;font-weight:700}
+input{width:100%;min-height:48px;padding:0 12px;border:1px solid #ffffff33;border-radius:10px;background:#111;color:#fff;font-size:16px;margin-bottom:8px}
+input:focus{outline:2px solid var(--gold);outline-offset:1px}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.screen .actions{justify-content:center}
+.btn{min-height:46px;padding:0 16px;border:1px solid #ffffff33;border-radius:10px;background:transparent;color:#fff;font-size:15px;font-weight:700}
+.btn.primary{background:var(--gold);border-color:var(--gold);color:var(--dark)}
+.btn:active{transform:scale(.97)}
+.btn:disabled{opacity:.5}
+.error{padding:10px 12px;border-radius:8px;background:#5a1f18;color:#ffd9d2;font-size:14px}
+hr{border:0;border-top:1px solid #ffffff1a;margin:18px 0}
+.spinner{width:30px;height:30px;margin:6px auto 0;border:3px solid #ffffff26;border-top-color:var(--gold);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
