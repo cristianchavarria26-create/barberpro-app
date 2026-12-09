@@ -1194,8 +1194,7 @@ textarea:focus-visible{outline:2px solid var(--gold-deep);outline-offset:3px}
 .stats-band-inner{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;text-align:center}
 .stats-band-inner.count-1{grid-template-columns:1fr}.stats-band-inner.count-2{grid-template-columns:1fr 1fr}
 .stats-item strong{display:block;font-family:var(--font-title);font-size:clamp(44px,5vw,68px);font-weight:800;line-height:1;color:var(--gold);font-variant-numeric:tabular-nums}
-.stats-item span{display:block;margin-top:8px;font-size:10px;font-weight:700;letter-spacing:.14em;color:color-mix(in srgb,var(--paper) 88%,var(--gold))}
-@media(max-width:600px){.stats-band{padding:34px 0}.stats-band-inner{gap:10px}.stats-item strong{font-size:38px}.stats-item span{font-size:8px;letter-spacing:.08em}}
+@media(max-width:600px){.stats-band{padding:34px 0}.stats-band-inner{gap:10px}.stats-item strong{font-size:38px}.stats-item>span{font-size:8px;letter-spacing:.08em}}
 
 /* Booking dialog: progress, day chips, grouped time chips */
 .modal-progress{height:3px;margin-top:22px;background:color-mix(in srgb,var(--dark) 8%,var(--paper));overflow:hidden;border-radius:3px}
@@ -1327,3 +1326,17 @@ textarea:focus-visible{outline:2px solid var(--gold-deep);outline-offset:3px}
   .wa-float{display:none}
   .site-footer{padding-bottom:84px}
 }
+/* The hero grows with its content (next free slot chip, proof line) instead of hiding it under the booking strip */
+.hero{height:auto;min-height:540px}
+.hero-copy{padding-bottom:78px}
+@media(max-width:600px){.hero{min-height:535px}.hero-copy{padding-bottom:62px}.next-slot{margin-top:16px}}
+.stats-item>span{display:block;margin-top:8px;font-size:10px;font-weight:700;letter-spacing:.14em;color:color-mix(in srgb,var(--paper) 88%,var(--gold))}
+.stats-item strong span{display:inline;margin:0;font:inherit;letter-spacing:inherit;color:inherit}
+.about .section-kicker,.advisor-band .section-kicker{color:color-mix(in srgb,var(--gold) 88%,var(--paper))}
+@media(max-width:600px){.stats-item>span{font-size:9px;letter-spacing:.06em}}
+/* Portal hours: day and switch on one line, the times below (wider screens: one line) */
+.bp-hours-row{grid-template-columns:1fr auto}
+.bp-hours-row .bp-times,.bp-hours-row>.bp-muted{grid-column:1/-1}
+.bp-times input{flex:1;min-width:0;width:auto}
+.bp-card>*{min-width:0}
+@media(min-width:640px){.bp-hours-row{grid-template-columns:110px 120px 1fr}.bp-hours-row .bp-times,.bp-hours-row>.bp-muted{grid-column:auto}}
