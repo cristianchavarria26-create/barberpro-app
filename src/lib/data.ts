@@ -2,7 +2,7 @@ import { cache } from "react";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { barbers, blocks, reviews, services, settings } from "@/db/schema";
-import { DEFAULT_PHOTOS, DEFAULT_SCHEDULE, type BarberItem, type BlockItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
+import { DEFAULT_PHOTOS, DEFAULT_SCHEDULE, resolveBarberSchedule, type BarberItem, type BlockItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
 import { resolveClubConfig } from "@/lib/club-config";
 import { resolveSiteConfig } from "@/lib/site-config";
 import { resolveTexts } from "@/lib/texts";
@@ -69,7 +69,7 @@ export async function getSiteData() {
       .where(eq(services.active, true))
       .orderBy(asc(services.id)),
     db
-      .select({ id: barbers.id, name: barbers.name, role: barbers.role, photo: barbers.photo })
+      .select({ id: barbers.id, name: barbers.name, role: barbers.role, photo: barbers.photo, schedule: barbers.schedule })
       .from(barbers)
       .where(eq(barbers.active, true))
       .orderBy(asc(barbers.id)),
@@ -87,11 +87,12 @@ export async function getSiteData() {
     club: resolveClubConfig(siteSettings.clubConfig),
     gallery: extra.gallery,
     social: extra.social,
+    aiAdvisor: extra.aiAdvisor,
     texts: resolveTexts(siteSettings.texts),
     theme: resolveTheme(siteSettings.theme),
     reviews: reviewRows,
     services: serviceRows as ServiceItem[],
-    barbers: barberRows as BarberItem[],
+    barbers: barberRows.map((row) => ({ ...row, schedule: resolveBarberSchedule(row.schedule) })) as BarberItem[],
   };
 }
 
@@ -124,3 +125,8 @@ export function publicSettings(settings: SiteSettings): SiteSettings {
 
 /** getSiteData shared by everything rendered for one page visit (layout, metadata and page): one database read. */
 export const loadSiteData = cache(getSiteData);
+
+/** The barbers as the visitor's browser may see them: without their weekly hours. */
+export function publicBarbers(list: BarberItem[]): BarberItem[] {
+  return list.map(({ id, name, role, photo }) => ({ id, name, role, photo }));
+}

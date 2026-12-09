@@ -28,12 +28,17 @@ export function GalleryPanel({ siteConfig, run, pending, onError }: PanelProps &
   return (
     <form className="admin-card gallery-admin" aria-label="Galería de cortes" onSubmit={submit}>
       <h2>Galería: nuestros cortes</h2>
-      <p className="admin-hint">Sube fotos de tus mejores trabajos (hasta {GALLERY_MAX}). Se muestran en el sitio en una sección propia; sin fotos, la sección no aparece. Los títulos de la sección se editan en Textos.</p>
+      <p className="admin-hint">Sube fotos de tus mejores trabajos (hasta {GALLERY_MAX}). Si agregas la «foto del antes», el cliente puede comparar antes y después deslizando. Se muestran en el sitio en una sección propia; sin fotos, la sección no aparece. Los títulos de la sección se editan en Textos.</p>
       {items.length > 0 && (
         <ul className="gallery-admin-grid">
           {items.map((item, index) => (
             <li key={item.url}>
               <div className="gallery-admin-photo"><Image src={item.url} alt={item.caption || `Foto ${index + 1}`} width={240} height={240} unoptimized /></div>
+              {item.before ? (
+                <div className="gallery-admin-before"><Image src={item.before} alt="Foto del antes" width={80} height={80} unoptimized /><span>Antes</span><button type="button" className="admin-btn" onClick={() => setItems((current) => current.map((entry, i) => (i === index ? { url: entry.url, caption: entry.caption } : entry)))}>Quitar</button></div>
+              ) : (
+                <PhotoPicker label="+ Foto del antes" disabled={pending} onUploaded={(url) => setItems((current) => current.map((entry, i) => (i === index ? { ...entry, before: url } : entry)))} onError={onError} />
+              )}
               <input aria-label={`Descripción de la foto ${index + 1}`} maxLength={80} placeholder="Descripción (opcional)" value={item.caption} onChange={(event) => setItems((current) => current.map((entry, i) => (i === index ? { ...entry, caption: event.target.value } : entry)))} />
               <div className="gallery-admin-actions">
                 <button type="button" className="admin-btn" disabled={index === 0} onClick={() => move(index, -1)} aria-label="Mover antes"><ArrowUp size={13} /></button>

@@ -19,6 +19,8 @@ type Props = {
   onClose: () => void;
   onChange: (view: ClubView | null) => void;
   onBook: (selection: { serviceId?: number; barberId?: number | "any" }) => void;
+  /** Opens the AI cut advisor, when the owner has it switched on. */
+  onAdvisor?: () => void;
 };
 
 async function clubPost(payload: Record<string, unknown>) {
@@ -43,7 +45,7 @@ function VisitList({ visits, upcoming }: { visits: ClubVisit[]; upcoming?: boole
 }
 
 /** Sign up or log in with an emailed code, then the member's card, history and profile. */
-export default function ClubModal({ config, brand, view, mode, prefill, onClose, onChange, onBook }: Props) {
+export default function ClubModal({ config, brand, view, mode, prefill, onClose, onChange, onBook, onAdvisor }: Props) {
   const [authMode, setAuthMode] = useState<"join" | "login">(mode === "login" ? "login" : "join");
   const [step, setStep] = useState<"form" | "code">("form");
   const [name, setName] = useState(prefill?.name ?? "");
@@ -154,6 +156,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
               ) : null}
               <button type="button" className="button button-dark" onClick={() => onBook({})}>NUEVA RESERVA <CalendarDays size={16} /></button>
             </div>
+            {onAdvisor && <button type="button" className="club-advisor-link" onClick={onAdvisor}><Sparkles size={16} aria-hidden="true" /> <span><strong>¿Quieres probar algo nuevo?</strong> Pide 3 cortes sugeridos con IA según tu rostro.</span> <ArrowRight size={15} aria-hidden="true" /></button>}
             {view.usual && <p className="club-usual-note">Tu estilo de siempre: <strong>{view.usual.service}</strong>{view.usual.barber ? <> con <strong>{view.usual.barber}</strong></> : null}.</p>}
 
             <div className="club-portal-tabs" role="tablist" aria-label="Tu cuenta del club">

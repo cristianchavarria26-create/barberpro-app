@@ -1,8 +1,6 @@
-import { and, eq, ne } from "drizzle-orm";
-import { db } from "@/db";
-import { appointments } from "@/db/schema";
-import { isBlocked, isDateInRange, isPastTime, overlaps, timeSlots, weekday } from "@/lib/booking";
-import { getBlocks, getSiteData } from "@/lib/data";
+import { availabilityFor, nextFreeSlot } from "@/lib/availability";
+import { isDateInRange, todayInChile } from "@/lib/booking";
+import { getSiteData } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
@@ -15,42 +13,22 @@ export async function GET(request: Request) {
 
   try {
     const site = await getSiteData();
-    const service = site.services.find((item) => item.id === Number(params.get("service")));
+    const serviceParam = params.get("service");
+    // The "next free slot" chip asks without a service: the shortest one is used, so the answer is the earliest possible.
+    const service = serviceParam ? site.services.find((item) => item.id === Number(serviceParam)) : [...site.services].sort((a, b) => a.duration - b.duration)[0];
     const candidates = barberParam === "any" ? site.barbers : site.barbers.filter((item) => item.id === Number(barberParam));
+
+    if (params.get("next") === "1") {
+      if (!service || !candidates.length) return json({ next: null });
+      const next = await nextFreeSlot(service, candidates, site.settings.schedule);
+      return json({ next: next ? { ...next, today: next.date === todayInChile(), serviceId: service.id } : null });
+    }
+
     if (!service || !candidates.length || !isDateInRange(date)) {
       return json({ error: "Selecciona un servicio, barbero y fecha válidos." }, 400);
     }
-
-    const day = site.settings.schedule[weekday(date)];
-    if (!day?.open) return json({ slots: [], closed: true });
-
-    const [booked, blocked] = await Promise.all([
-      db
-        .select({ barberId: appointments.barberId, time: appointments.appointmentTime, duration: appointments.duration })
-        .from(appointments)
-        .where(and(eq(appointments.appointmentDate, date), ne(appointments.status, "cancelled"))),
-      // Hours the owner closed by hand in the panel: lunch, an errand, holidays, a day off.
-      getBlocks(date, date),
-    ]);
-
-    // The whole shop blocked for the whole day works like a closed day.
-    const awayAllDay = (barberId: number | null) => blocked.some((block) => block.barberId === barberId && !block.startTime);
-    if (awayAllDay(null)) return json({ slots: [], closed: true });
-    // If everyone who could take the reservation is away that day, there are simply no hours to offer.
-    const working = candidates.filter((barber) => !awayAllDay(barber.id));
-    if (!working.length) return json({ slots: [], closed: false });
-
-    const slots = timeSlots(day, service.duration).map((time) => ({
-      time,
-      available:
-        !isPastTime(date, time) &&
-        working.some(
-          (barber) =>
-            !isBlocked(blocked, barber.id, date, time, service.duration) &&
-            !booked.some((item) => item.barberId === barber.id && overlaps(time, service.duration, item.time, item.duration)),
-        ),
-    }));
-    return json({ slots, closed: false });
+    const result = await availabilityFor(date, service, candidates, site.settings.schedule);
+    return json(result);
   } catch (error) {
     console.error("Availability error:", error);
     return json({ error: "No pudimos consultar los horarios. Inténtalo de nuevo." }, 503);

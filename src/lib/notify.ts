@@ -207,6 +207,12 @@ export async function sendClubCode(email: string, code: string, brand: string, n
   return (await sendMail(email, `${code} es tu código para el club de ${brand}`, text)) === "sent";
 }
 
+/** The sign-in code for a barber's portal. */
+export async function sendBarberCode(email: string, code: string, brand: string, name: string): Promise<boolean> {
+  const text = [`Hola ${oneLine(name).split(" ")[0]}:`, "", `Tu código para entrar al portal de barberos de ${brand} es:`, "", `    ${code}`, "", "Vence en 10 minutos y solo sirve una vez.", "Si no lo pediste, puedes ignorar este correo.", "", brand].join("\n");
+  return (await sendMail(email, `${code} es tu código del portal de barberos`, text)) === "sent";
+}
+
 // Optional WhatsApp alert to the owner through CallMeBot (free, personal use). It is configured in the
 // admin panel with the owner's number and the apikey CallMeBot sends them; without both, nothing is sent.
 export type OwnerWhatsApp = { phone: string; apikey: string };

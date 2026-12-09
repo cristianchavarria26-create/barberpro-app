@@ -16,13 +16,14 @@ import { PhotoPicker } from "./photo-picker";
 import ReviewsPanel, { type AdminReview } from "./reviews-panel";
 import StatsPanel from "./stats-panel";
 import WhatsAppLinks from "./whatsapp-links";
-import { DAY_NAMES, DEFAULT_PHOTOS, WEEK_ORDER, formatDate, formatPrice, type DaySchedule, type SiteSettings } from "@/lib/booking";
+import { DAY_NAMES, DEFAULT_PHOTOS, WEEK_ORDER, formatDate, formatPrice, resolveBarberSchedule, type DaySchedule, type SiteSettings } from "@/lib/booking";
+import AiAdvisorPanel from "./ai-advisor-panel";
 import { TEXT_FIELDS, TEXT_GROUPS, cleanText, resolveTexts } from "@/lib/texts";
 
 export type Run = (action: () => Promise<Result>, success: string, after?: () => void) => void;
 export type PanelProps = { run: Run; pending: boolean };
 type AdminService = { id: number; name: string; description: string; duration: number; price: number; active: boolean };
-type AdminBarber = { id: number; name: string; role: string; photo: string; paymentInstructions: string; email: string; active: boolean };
+type AdminBarber = { id: number; name: string; role: string; photo: string; paymentInstructions: string; email: string; active: boolean; schedule?: unknown };
 export type AdminAppointment = {
   id: number;
   serviceName: string;
@@ -56,6 +57,7 @@ export type AdminData = {
   push: { ready: boolean; publicKey: string };
   pushDevices: number;
   latestAppointmentId: number;
+  bookingNotes?: Record<string, string>;
 };
 
 const saveService = (input: object) => adminCall("saveService", { input });
@@ -77,7 +79,7 @@ const TABS = [
   { id: "bloqueos", label: "Bloqueos", icon: Ban, help: "Cierra horas en las que no se atiende: almuerzo, un trámite, vacaciones o un día libre. Nadie podrá reservar en ellas." },
   { id: "estadisticas", label: "Estadísticas", icon: TrendingUp, help: "Cómo va el mes: reservas, ingresos estimados, clientes nuevos y cancelaciones." },
   { id: "servicios", label: "Servicios y precios", icon: Scissors, help: "Cambia nombres, precios y duración. Los cambios se ven en el sitio al guardar." },
-  { id: "barberos", label: "Barberos", icon: Users, help: "Agrega, edita o quita a las personas del equipo, sus fotos y la cuenta donde cada uno recibe su abono." },
+  { id: "barberos", label: "Equipo", icon: Users, help: "Agrega, edita o quita a las personas del equipo, sus fotos, su horario propio y la cuenta donde cada uno recibe su abono. Con su correo, cada barbero entra a su propio portal (/barbero o la app BarberPro Barberos) para ver su agenda, editar su perfil y su horario y recibir avisos." },
   { id: "horarios", label: "Horarios", icon: Clock3, help: "Define qué días abres y a qué hora. Las horas para reservar se ajustan solas." },
   { id: "local", label: "Dirección y abono", icon: MapPin, help: "Los datos de contacto del local y cómo deben pagar el abono tus clientes." },
   { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio y la galería de cortes. Las de cada barbero se cambian en Barberos." },
@@ -99,7 +101,7 @@ const BARBER_NOTICE: Record<string, string> = { email: "Avisado por correo", fai
 const BLANK_BARBER = { name: "", role: "", photo: "", paymentInstructions: "", email: "", active: true };
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 
-function Reservations({ appointments, today, mailOn, settings, run, pending, onError }: PanelProps & { appointments: AdminAppointment[]; today: string; mailOn: boolean; settings: SiteSettings; onError: (text: string) => void }) {
+function Reservations({ appointments, today, mailOn, settings, notes, run, pending, onError }: PanelProps & { appointments: AdminAppointment[]; today: string; mailOn: boolean; settings: SiteSettings; notes: Record<string, string>; onError: (text: string) => void }) {
   const siteTexts = resolveTexts(settings.texts);
   const brand = `${siteTexts.brandName.replace(/\.$/, "")} ${siteTexts.brandTagline}`.trim();
   const address = `${settings.address}, ${settings.commune}, ${settings.city}`;
@@ -176,6 +178,9 @@ function Reservations({ appointments, today, mailOn, settings, run, pending, onE
               <span className="resv-label">Barbero</span>
               <strong>{item.barberName}</strong>
               <span>{item.serviceName} · {item.duration} min</span>
+              {notes[String(item.id)] && <span className="resv-note">Nota: {notes[String(item.id)]}</span>}
+              {item.status === "attended" && <span className="badge paid">Asistió</span>}
+              {item.status === "no_show" && <span className="badge off">No vino</span>}
               {item.barberNotice && <span className="resv-note">{BARBER_NOTICE[item.barberNotice] ?? ""}</span>}
             </div>
             <div className="resv-col">
@@ -195,6 +200,11 @@ function Reservations({ appointments, today, mailOn, settings, run, pending, onE
             {!cancelled && (
               <div className="resv-actions">
                 <WhatsAppLinks item={item} texts={siteTexts} brand={brand} address={address} />
+                {item.date <= today && (
+                  <button type="button" className="admin-btn" disabled={pending} onClick={() => run(() => adminCall("setAppointmentStatus", { id: item.id, status: item.status === "attended" ? "no_show" : "attended" }), item.status === "attended" ? "Marcada como: no vino." : "Marcada como: asistió.")}>
+                    {item.status === "attended" ? "Marcar: no vino" : "Marcar: asistió"}
+                  </button>
+                )}
                 {item.depositAmount > 0 && (
                   <button type="button" className="admin-btn" disabled={pending} onClick={() => run(() => setDepositPaid(item.id, !item.depositPaid), item.depositPaid ? "Abono marcado como pendiente." : "Abono marcado como recibido.")}>
                     {item.depositPaid ? "Marcar pendiente" : "Marcar abono recibido"}
@@ -285,7 +295,44 @@ function ServiceForm({ service, run, pending }: PanelProps & { service?: AdminSe
   );
 }
 
-function BarberForm({ barber, run, pending, onError }: PanelProps & { barber?: AdminBarber; onError: (text: string) => void }) {
+/** The owner can set or reset any barber's own weekly hours; each barber can also do it from their portal. */
+function BarberHours({ barber, shopSchedule, run, pending }: PanelProps & { barber: AdminBarber; shopSchedule: DaySchedule[] }) {
+  const own = resolveBarberSchedule(barber.schedule);
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState<DaySchedule[]>(() => (own ?? shopSchedule).map((day) => ({ ...day })));
+  const update = (index: number, patch: Partial<DaySchedule>) => setDays((current) => current.map((day, i) => (i === index ? { ...day, ...patch } : day)));
+  return (
+    <div className="barber-hours">
+      <div className="barber-hours-head">
+        <span className="admin-hint"><Clock3 size={13} /> {own ? "Tiene horario propio." : "Sigue el horario del local."}</span>
+        <button type="button" className="admin-btn" onClick={() => setOpen(!open)}>{open ? "Cerrar horario" : own ? "Ver / editar su horario" : "Darle horario propio"}</button>
+      </div>
+      {open && (
+        <div className="barber-hours-body">
+          {WEEK_ORDER.map((index) => (
+            <div className="schedule-row" key={index}>
+              <strong>{DAY_NAMES[index]}</strong>
+              <label className="admin-check"><input type="checkbox" checked={days[index].open} onChange={(event) => update(index, { open: event.target.checked })} /> Trabaja</label>
+              {days[index].open ? <div className="schedule-times"><input type="time" value={days[index].start} onChange={(event) => update(index, { start: event.target.value })} aria-label={`${DAY_NAMES[index]} desde`} /> a <input type="time" value={days[index].end} onChange={(event) => update(index, { end: event.target.value })} aria-label={`${DAY_NAMES[index]} hasta`} /></div> : <span className="schedule-closed">Libre</span>}
+            </div>
+          ))}
+          <div className="admin-foot">
+            {own ? <button type="button" className="admin-btn" disabled={pending} onClick={() => run(() => adminCall("saveBarberSchedule", { id: barber.id, schedule: null }), `${barber.name} vuelve a seguir el horario del local.`)}>Usar el horario del local</button> : <span />}
+            <button type="button" className="admin-btn primary" disabled={pending} onClick={() => run(() => adminCall("saveBarberSchedule", { id: barber.id, schedule: days }), `Horario de ${barber.name} guardado.`)}>Guardar su horario</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function inviteText(barber: AdminBarber, brand: string) {
+  const portal = typeof window === "undefined" ? "/barbero" : `${window.location.origin}/barbero`;
+  return `Hola ${barber.name.split(" ")[0]}! Ya puedes usar el portal de barberos de ${brand}: ahí ves tus reservas, editas tu perfil y tu horario, y recibes avisos de reservas nuevas.\n\n1) Entra a ${portal} (o instala la app BarberPro Barberos).\n2) Escribe tu correo: ${barber.email}\n3) Ingresa el código de 6 números que te llega por correo.`;
+}
+
+function BarberForm({ barber, shopSchedule, run, pending, onError }: PanelProps & { barber?: AdminBarber; shopSchedule?: DaySchedule[]; onError: (text: string) => void }) {
+  const [copied, setCopied] = useState(false);
   const [form, setForm] = useState(barber ? { name: barber.name, role: barber.role, photo: barber.photo, paymentInstructions: barber.paymentInstructions, email: barber.email, active: barber.active } : BLANK_BARBER);
 
   // For someone already on the team a photo change is saved straight away, so it cannot be forgotten.
@@ -314,8 +361,8 @@ function BarberForm({ barber, run, pending, onError }: PanelProps & { barber?: A
             <label className="admin-field">Especialidad
               <input maxLength={80} placeholder="Ej: Especialista en fade" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} />
             </label>
-            <label className="admin-field">Correo para sus avisos
-              <input type="email" maxLength={160} placeholder="Recibe aquí sus reservas y pantallazos" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+            <label className="admin-field">Correo (avisos y acceso a su portal)
+              <input type="email" maxLength={160} placeholder="Recibe aquí sus reservas y entra a su portal" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
             </label>
             <label className="admin-field wide">Datos para transferirle el abono
               <textarea maxLength={1000} placeholder={"Banco, tipo y número de cuenta\nNombre y RUT del titular\nCorreo para el comprobante"} value={form.paymentInstructions} onChange={(event) => setForm({ ...form, paymentInstructions: event.target.value })} />
@@ -324,7 +371,22 @@ function BarberForm({ barber, run, pending, onError }: PanelProps & { barber?: A
           <div className="admin-foot-actions photo-actions">
             <PhotoPicker label={form.photo ? "Cambiar foto" : "Subir foto"} disabled={pending} onUploaded={changePhoto} onError={onError} />
             {form.photo && <button type="button" className="admin-btn" disabled={pending} onClick={() => changePhoto("")}>Quitar foto</button>}
+            {barber?.email && barber.active && (
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => {
+                  const brand = document.title.split("|").pop()?.trim() || "la barbería";
+                  const message = inviteText(barber, brand);
+                  void navigator.clipboard?.writeText(message).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2500); }).catch(() => window.prompt("Copia esta invitación:", message));
+                }}
+              >
+                {copied ? "Invitación copiada" : "Copiar invitación al portal"}
+              </button>
+            )}
           </div>
+          {barber?.email && !barber.active && <p className="admin-hint">Mientras no esté visible en el sitio, no puede entrar a su portal.</p>}
+          {barber && shopSchedule && <BarberHours barber={barber} shopSchedule={shopSchedule} run={run} pending={pending} />}
         </div>
       </div>
       <div className="admin-foot">
@@ -579,7 +641,7 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
       </nav>
       <main className="admin-shell admin-main">
         <div className="admin-title"><div><h1>{current.label}</h1><p>{current.help}</p></div></div>
-        {tab === "reservas" && <Reservations appointments={appointments} today={today} mailOn={data.notify.email} settings={settings} run={run} pending={pending} onError={showError} />}
+        {tab === "reservas" && <Reservations appointments={appointments} today={today} mailOn={data.notify.email} settings={settings} notes={data.bookingNotes ?? {}} run={run} pending={pending} onError={showError} />}
         {tab === "servicios" && (
           <>
             {services.map((service) => <ServiceForm key={service.id} service={service} run={run} pending={pending} />)}
@@ -588,7 +650,7 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
         )}
         {tab === "barberos" && (
           <>
-            {barbers.map((barber) => <BarberForm key={barber.id} barber={barber} run={run} pending={pending} onError={showError} />)}
+            {barbers.map((barber) => <BarberForm key={barber.id} barber={barber} shopSchedule={settings.schedule} run={run} pending={pending} onError={showError} />)}
             <BarberForm run={run} pending={pending} onError={showError} />
           </>
         )}
@@ -605,7 +667,12 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
             <GalleryPanel siteConfig={settings.siteConfig} run={run} pending={pending} onError={showError} />
           </>
         )}
-        {tab === "club" && <ClubPanel saved={settings.clubConfig} run={run} pending={pending} onError={showError} />}
+        {tab === "club" && (
+          <>
+            <AiAdvisorPanel siteConfig={settings.siteConfig} run={run} pending={pending} />
+            <ClubPanel saved={settings.clubConfig} run={run} pending={pending} onError={showError} />
+          </>
+        )}
         {tab === "avisos" && <AlertsPanel siteConfig={settings.siteConfig} push={data.push} pushDevices={data.pushDevices} run={run} pending={pending} onError={showError} />}
         {tab === "textos" && <TextsForm saved={settings.texts} run={run} pending={pending} />}
         {tab === "calendario" && <CalendarPanel appointments={appointments} barbers={barbers} blocks={data.blocks} schedule={settings.schedule} today={today} />}

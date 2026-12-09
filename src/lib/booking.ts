@@ -1,6 +1,6 @@
 export type DaySchedule = { open: boolean; start: string; end: string };
 export type ServiceItem = { id: number; name: string; description: string; duration: number; price: number };
-export type BarberItem = { id: number; name: string; role: string; photo: string };
+export type BarberItem = { id: number; name: string; role: string; photo: string; /** Server only: the barber's own weekly hours, or null to follow the shop's. */ schedule?: DaySchedule[] | null };
 export type SiteSettings = {
   address: string;
   commune: string;
@@ -167,4 +167,35 @@ export function isBlocked(blocks: BlockItem[], barberId: number, date: string, t
       date <= block.endDate &&
       (!block.startTime || !block.endTime || (start < timeToMinutes(block.endTime) && timeToMinutes(block.startTime) < start + duration)),
   );
+}
+
+/** A barber's own weekly hours as stored in barbers.schedule, or null when they follow the shop's hours (or the value is unusable). */
+export function resolveBarberSchedule(saved: unknown): DaySchedule[] | null {
+  if (!Array.isArray(saved) || saved.length !== 7) return null;
+  const days: DaySchedule[] = [];
+  for (const raw of saved) {
+    const day = raw as Partial<DaySchedule> | null;
+    if (!day || !isValidTime(day.start) || !isValidTime(day.end)) return null;
+    const open = day.open === true;
+    if (open && timeToMinutes(day.start) >= timeToMinutes(day.end)) return null;
+    days.push({ open, start: day.start, end: day.end });
+  }
+  return days;
+}
+
+/** The hours that apply to one barber: their own when they set them, otherwise the shop's. */
+export function scheduleFor(barber: { schedule?: DaySchedule[] | null }, shop: DaySchedule[]) {
+  return barber.schedule ?? shop;
+}
+
+/** One week that covers every barber: a day is open when anyone works it, from the earliest start to the latest end. */
+export function combinedSchedule(barbers: { schedule?: DaySchedule[] | null }[], shop: DaySchedule[]): DaySchedule[] {
+  if (!barbers.length) return shop;
+  return DAY_NAMES.map((_, index) => {
+    const days = barbers.map((barber) => scheduleFor(barber, shop)[index]).filter((day): day is DaySchedule => Boolean(day?.open));
+    if (!days.length) return { open: false, start: shop[index]?.start ?? "10:00", end: shop[index]?.end ?? "19:00" };
+    const start = days.reduce((min, day) => (timeToMinutes(day.start) < timeToMinutes(min) ? day.start : min), days[0].start);
+    const end = days.reduce((max, day) => (timeToMinutes(day.end) > timeToMinutes(max) ? day.end : max), days[0].end);
+    return { open: true, start, end };
+  });
 }

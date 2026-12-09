@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Crown, MapPin, Scissors, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Crown, MapPin, Scissors, Sparkles, Upload, X } from "lucide-react";
 import { WhatsAppIcon, whatsappLink } from "@/app/components/whatsapp";
 import { savePending, type Confirmation, type Pending } from "@/app/components/pending";
 import { addDays, formatDate, formatPrice, todayInChile, type BarberItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
 import { fill, type Texts } from "@/lib/texts";
 
-export type Selection = { serviceId: number; barberId: number | "any"; date: string };
+/** What the modal opens with. `time` preselects a start time (the "next free slot" chip); `note` travels with the reservation (the AI advisor's cut). */
+export type Selection = { serviceId: number; barberId: number | "any"; date: string; time?: string; note?: string };
 type Slot = { time: string; available: boolean };
 type Props = {
   selection: Selection;
@@ -61,7 +62,8 @@ export default function BookingModal({ selection, services, barbers, settings, t
   const [serviceId, setServiceId] = useState(selection.serviceId);
   const [barberId, setBarberId] = useState<number | "any">(selection.barberId);
   const [date, setDate] = useState(selection.date);
-  const [time, setTime] = useState("");
+  const [time, setTime] = useState(selection.time ?? "");
+  const note = selection.note ?? "";
   const [slots, setSlots] = useState<Slot[]>([]);
   const [closed, setClosed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -128,6 +130,8 @@ export default function BookingModal({ selection, services, barbers, settings, t
         if (!response.ok) throw new Error(data.error || "No pudimos consultar los horarios.");
         setSlots(data.slots);
         setClosed(data.closed);
+        // A preselected time stays chosen only while it is still free.
+        setTime((current) => (data.slots.some((slot: Slot) => slot.time === current && slot.available) ? current : ""));
       })
       .catch((err: Error) => {
         if (err.name !== "AbortError") setError(err.message || "No pudimos consultar los horarios.");
@@ -152,7 +156,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
       const response = await fetch("/api/appointments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId, barberId, date, time, name, phone, email, acceptDeposit: accepted }),
+        body: JSON.stringify({ serviceId, barberId, date, time, name, phone, email, acceptDeposit: accepted, note }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -230,6 +234,8 @@ export default function BookingModal({ selection, services, barbers, settings, t
               <h2 id="booking-modal-title"><Dotted text={t.modalTitle} /></h2>
               <p>{deposit > 0 ? fill(t.modalIntroDeposit, values) : t.modalIntro}</p>
             </div>
+            <div className="modal-progress" role="progressbar" aria-label="Avance de la reserva" aria-valuemin={1} aria-valuemax={3} aria-valuenow={step === "schedule" ? 1 : 2}><i style={{ width: step === "schedule" ? "33%" : "66%" }} /></div>
+            {note && <p className="modal-note"><Sparkles size={14} aria-hidden="true" /> {note}</p>}
             <div className="modal-steps" aria-label="Pasos de la reserva">
               <div className={step === "schedule" ? "current" : "done"}><span>{step === "details" ? <Check size={13} /> : "01"}</span> {t.modalStep1}</div>
               <div className={step === "details" ? "current" : ""}><span>02</span> {deposit > 0 ? t.modalStep2Deposit : t.modalStep2}</div>
@@ -238,15 +244,36 @@ export default function BookingModal({ selection, services, barbers, settings, t
         )}
 
         {step === "schedule" && service && (
-          <div className="schedule-step">
+          <div className="schedule-step step-anim">
             <div className="modal-fields">
               <label className="modal-field"><span>{t.quickService}</span><div className="modal-input"><Scissors size={17} /><select value={serviceId} onChange={(event) => { resetAvailability(); setServiceId(Number(event.target.value)); }} aria-label="Servicio">{services.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatPrice(item.price)}</option>)}</select><ChevronDown size={16} /></div></label>
               <label className="modal-field"><span>{t.quickBarber}</span><div className="modal-input"><select value={String(barberId)} onChange={(event) => { resetAvailability(); setBarberId(event.target.value === "any" ? "any" : Number(event.target.value)); }} aria-label="Barbero"><option value="any">{t.modalAnyBarber}</option>{barbers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><ChevronDown size={16} /></div></label>
               <label className="modal-field"><span>{t.quickDate}</span><div className="modal-input date-modal-input"><CalendarDays size={17} /><input type="date" value={date} min={today} max={addDays(today, 90)} onChange={(event) => { resetAvailability(); setDate(event.target.value); }} aria-label="Fecha de la reserva" /></div></label>
             </div>
+            <div className="date-chips" role="group" aria-label="Elige el día">
+              {Array.from({ length: 8 }, (_, index) => addDays(today, index)).map((day, index) => (
+                <button type="button" key={day} className={day === date ? "date-chip selected" : "date-chip"} aria-pressed={day === date} onClick={() => { if (day !== date) { resetAvailability(); setDate(day); } }}>
+                  <small>{index === 0 ? "HOY" : index === 1 ? "MAÑANA" : formatDate(day, { weekday: "short" }).replace(".", "").toUpperCase()}</small>
+                  <strong>{Number(day.slice(8))}</strong>
+                </button>
+              ))}
+            </div>
             <div className="slots-heading"><div><h3>{t.modalSlots}</h3><p>{formatDate(date)}</p></div><span><Clock3 size={15} /> {service.duration} MIN</span></div>
             <div className="slots-area" aria-live="polite">
-              {loading ? <p className="slots-message">{t.modalLoading}</p> : closed ? <p className="slots-message">{t.modalClosed}</p> : slots.length === 0 ? <p className="slots-message">{t.modalEmpty}</p> : <div className="slots-grid">{slots.map((slot) => <button type="button" key={slot.time} disabled={!slot.available} className={time === slot.time ? "time-slot selected" : "time-slot"} aria-pressed={time === slot.time} onClick={() => { setTime(slot.time); setError(""); }}>{slot.time}</button>)}</div>}
+              {loading ? (
+                <div className="slots-skeleton" role="status" aria-label={t.modalLoading}>{Array.from({ length: 8 }, (_, index) => <span key={index} />)}</div>
+              ) : closed ? <p className="slots-message">{t.modalClosed}</p> : !slots.some((slot) => slot.available) ? <p className="slots-message">{t.modalEmpty}</p> : (
+                [["Mañana", 0, 12], ["Tarde", 12, 18], ["Noche", 18, 24]].map(([label, from, to]) => {
+                  const group = slots.filter((slot) => slot.available && Number(slot.time.slice(0, 2)) >= Number(from) && Number(slot.time.slice(0, 2)) < Number(to));
+                  if (!group.length) return null;
+                  return (
+                    <div className="slots-group" key={String(label)}>
+                      <span className="slots-group-label">{label} <small>· {group.length} {group.length === 1 ? "hora" : "horas"}</small></span>
+                      <div className="slots-grid">{group.map((slot, index) => <button type="button" key={slot.time} style={{ ["--i" as string]: Math.min(index, 10) }} className={time === slot.time ? "time-slot selected" : "time-slot"} aria-pressed={time === slot.time} onClick={() => { setTime(slot.time); setError(""); }}>{slot.time}</button>)}</div>
+                    </div>
+                  );
+                })
+              )}
             </div>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="modal-bottom"><div><span>{t.modalTotal}</span><strong>{formatPrice(service.price)}</strong>{deposit > 0 && t.modalDepositHint && <small>{fill(t.modalDepositHint, values)}</small>}</div><button className="button button-dark" disabled={!time || loading} onClick={() => { setError(""); setStep("details"); }}>{t.modalContinue} <ArrowRight size={17} /></button></div>
@@ -254,9 +281,9 @@ export default function BookingModal({ selection, services, barbers, settings, t
         )}
 
         {step === "details" && service && (
-          <form onSubmit={submitReservation} className="details-step">
+          <form onSubmit={submitReservation} className="details-step step-anim">
             <button type="button" className="back-link" onClick={() => { setError(""); setStep("schedule"); }}><ArrowLeft size={15} /> {t.modalBack}</button>
-            <div className="reservation-summary"><div className="summary-icon"><Scissors size={21} /></div><div><strong>{service.name}</strong><span>{formatDate(date)} · {time} hrs</span><span>{barberId === "any" ? t.modalFirstBarber : barbers.find((item) => item.id === barberId)?.name} · {service.duration} min</span></div><b>{formatPrice(service.price)}</b></div>
+            <div className="reservation-summary"><div className="summary-icon"><Scissors size={21} /></div><div><strong>{service.name}</strong>{note && <span>{note}</span>}<span>{formatDate(date)} · {time} hrs</span><span>{barberId === "any" ? t.modalFirstBarber : barbers.find((item) => item.id === barberId)?.name} · {service.duration} min</span></div><b>{formatPrice(service.price)}</b></div>
             {member && <p className="club-booking-badge"><Crown size={16} aria-hidden="true" /> Reservas como socio del club: esta visita suma a tu tarjeta.</p>}
             {t.modalDetailsTitle && <h3>{t.modalDetailsTitle}</h3>}
             {t.modalDetailsText && <p className="details-help">{t.modalDetailsText}</p>}

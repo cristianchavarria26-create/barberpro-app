@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { preload } from "react-dom";
 import HomePage from "@/app/components/home-page";
-import { addDays, nextBookableDate, todayInChile } from "@/lib/booking";
-import { getBlocks, loadSiteData, publicSettings } from "@/lib/data";
+import { addDays, combinedSchedule, nextBookableDate, todayInChile } from "@/lib/booking";
+import { getBlocks, loadSiteData, publicBarbers, publicSettings } from "@/lib/data";
 import { businessJsonLd, siteUrl } from "@/lib/seo";
 import { FONT_FILES, themeCss } from "@/lib/theme";
 
@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function Page() {
   const site = await loadSite();
-  const { settings, texts, theme, reviews, services, barbers, club, gallery, social } = site;
+  const { settings, texts, theme, reviews, services, barbers, club, gallery, social, aiAdvisor } = site;
   const today = todayInChile();
   // Days when the whole shop is blocked are skipped when suggesting the first date to reserve.
   const closures = (await getBlocks(today, addDays(today, 60))).filter((block) => block.barberId === null && !block.startTime);
@@ -51,11 +51,12 @@ export default async function Page() {
         theme={theme}
         reviews={reviews}
         services={services}
-        barbers={barbers}
+        barbers={publicBarbers(barbers)}
         club={club}
         gallery={gallery}
         social={social}
-        initialDate={nextBookableDate(settings.schedule, shopClosed)}
+        aiAdvisor={aiAdvisor}
+        initialDate={nextBookableDate(combinedSchedule(barbers, settings.schedule), shopClosed)}
         today={today}
       />
     </>

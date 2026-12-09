@@ -4,12 +4,14 @@ import { after } from "next/server";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers, clubMembers } from "@/db/schema";
-import { isBlocked, isDateInRange, isEmail, isPastTime, isValidTime, overlaps, timeSlots, weekday } from "@/lib/booking";
+import { isBlocked, isDateInRange, isEmail, isPastTime, isValidTime, overlaps, scheduleFor, timeSlots, weekday } from "@/lib/booking";
 import { getBlocks, getSiteData } from "@/lib/data";
 import { CLUB_COOKIE, memberFromToken } from "@/lib/club";
 import { notifyBarber, notifyCustomer, ownerAlertText, sendOwnerWhatsApp, type Booking, type Notice } from "@/lib/notify";
 import { sendOwnerPush } from "@/lib/push";
 import { resolveSiteConfig } from "@/lib/site-config";
+import { cleanNote, saveBookingNote } from "@/lib/booking-notes";
+import { sendBarberPush } from "@/lib/fcm";
 
 export const dynamic = "force-dynamic";
 
@@ -26,15 +28,23 @@ export async function POST(request: Request) {
   const phone = typeof body.phone === "string" ? body.phone.trim() : "";
   let email = typeof body.email === "string" ? body.email.trim() : "";
   const phoneDigits = phone.replace(/\D/g, "");
+  // An optional note, such as the cut the AI advisor suggested ("Corte sugerido: Low fade").
+  const note = cleanNote(body.note);
 
   try {
     const site = await getSiteData();
     const service = site.services.find((item) => item.id === Number(body.serviceId));
-    const candidates = body.barberId === "any" ? site.barbers : site.barbers.filter((item) => item.id === Number(body.barberId));
-    const day = isDateInRange(date) ? site.settings.schedule[weekday(date)] : undefined;
+    const requested = body.barberId === "any" ? site.barbers : site.barbers.filter((item) => item.id === Number(body.barberId));
+    // Each barber works their own hours (or the shop's): only those who work at this time can take it.
+    const candidates = service && time && isDateInRange(date)
+      ? requested.filter((barber) => {
+          const day = scheduleFor(barber, site.settings.schedule)[weekday(date)];
+          return Boolean(day?.open) && timeSlots(day, service.duration).includes(time);
+        })
+      : [];
 
     if (
-      !service || !candidates.length || !day?.open || !time || !timeSlots(day, service.duration).includes(time) || isPastTime(date, time) ||
+      !service || !candidates.length || !time || isPastTime(date, time) ||
       name.length < 2 || name.length > 100 || phone.length > 30 || phoneDigits.length < 8 || phoneDigits.length > 15 ||
       (email !== "" && !isEmail(email))
     ) {
@@ -120,6 +130,9 @@ export async function POST(request: Request) {
         sendOwnerPush(extra.push, { title: `Nueva reserva · ${time} hrs`, body: alert.split("\n").slice(1).join("\n"), url: "/admin", tag: `reserva-${created.id}` }, site.settings.email),
         // A member's missing name or phone is completed from the reservation.
         member && !member.phone ? db.update(clubMembers).set({ phone }).where(eq(clubMembers.id, member.id)) : Promise.resolve(),
+        saveBookingNote(created.id, note),
+        // The barber's Android app also checks on its own; this native push only runs once Firebase is configured.
+        sendBarberPush(created.barberId, site.settings.clubConfig, { title: "Nueva reserva", body: `${name}, ${service.name}, ${time} hrs` }),
       ]);
       try {
         const notices: { customerNotice: Notice; barberNotice?: Notice } = { customerNotice: await notifyCustomer(booking, shop) };

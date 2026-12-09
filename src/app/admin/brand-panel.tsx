@@ -6,7 +6,7 @@ import { Scissors } from "lucide-react";
 import { adminCall } from "./api";
 import type { PanelProps } from "./dashboard";
 import { PhotoPicker } from "./photo-picker";
-import { BODY_FONTS, CORNERS, DEFAULT_THEME, TITLE_FONTS, contrast, resolveTheme, themeVars, type Theme } from "@/lib/theme";
+import { BODY_FONTS, CORNERS, DEFAULT_THEME, PALETTES, TITLE_FONTS, contrast, resolveTheme, themeVars, type Theme } from "@/lib/theme";
 
 const COLORS = [
   ["accent", "Color de acento", "Botones principales, títulos destacados y detalles."],
@@ -23,7 +23,7 @@ export default function BrandPanel({ saved, brandName, brandTagline, run, pendin
   const original = JSON.stringify({ ...theme, logo: "", logoText: true }) === JSON.stringify(DEFAULT_THEME);
   const warnings = [
     contrast(theme.dark, theme.light) < 7 && "El color oscuro y el claro se parecen demasiado: los textos costarán de leer.",
-    contrast(theme.accent, theme.dark) < 3 && "El color de acento casi no se distingue del oscuro: los botones y títulos destacados se perderán.",
+    contrast(theme.accent, theme.dark) < 4.5 && "El color de acento se distingue poco del oscuro: los textos pequeños en color de acento sobre fondo oscuro costarán de leer. Prueba una de las paletas listas.",
   ].filter(Boolean);
   const name = brandName.replace(/\.$/, "");
 
@@ -31,6 +31,22 @@ export default function BrandPanel({ saved, brandName, brandTagline, run, pendin
     <form aria-label="Apariencia" onSubmit={(event) => { event.preventDefault(); run(() => adminCall("saveTheme", { input: theme }), "Apariencia guardada. Ya se ve en el sitio."); }}>
       <div className="brand-layout">
         <div>
+          <div className="admin-card">
+            <h2>Paletas listas</h2>
+            <p className="admin-hint brand-hint palette-intro">Un toque y el sitio cambia de estilo. Todas están revisadas para que los textos se lean bien (contraste AA). Después puedes ajustar cada color a mano.</p>
+            <div className="palette-grid" role="group" aria-label="Paletas de colores">
+              {PALETTES.map((palette) => {
+                const active = theme.accent === palette.accent && theme.dark === palette.dark && theme.light === palette.light;
+                return (
+                  <button type="button" key={palette.id} className={`palette-option ${active ? "active" : ""}`} aria-pressed={active} onClick={() => setTheme((current) => ({ ...current, accent: palette.accent, dark: palette.dark, light: palette.light }))}>
+                    <span className="palette-swatch" aria-hidden="true"><i style={{ background: palette.dark }} /><i style={{ background: palette.accent }} /><i style={{ background: palette.light }} /></span>
+                    <strong>{palette.name}</strong>
+                    <small>{palette.description}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div className="admin-card">
             <h2>Colores</h2>
             <div className="brand-colors">

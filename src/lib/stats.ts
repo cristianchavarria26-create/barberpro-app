@@ -29,7 +29,7 @@ export async function monthStats(monthInput: unknown): Promise<MonthStats | null
       .select({
         reservations: sql<number>`(count(*) filter (where ${appointments.status} <> 'cancelled'))::int`,
         cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
-        revenue: sql<number>`coalesce(sum(${appointments.price}) filter (where ${appointments.status} <> 'cancelled'), 0)::int`,
+        revenue: sql<number>`coalesce(sum(${appointments.price}) filter (where ${appointments.status} not in ('cancelled', 'no_show')), 0)::int`,
         depositsPaid: sql<number>`coalesce(sum(${appointments.depositAmount}) filter (where ${appointments.depositPaid} and ${appointments.status} <> 'cancelled'), 0)::int`,
       })
       .from(appointments)

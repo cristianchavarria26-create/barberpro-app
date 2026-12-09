@@ -11,6 +11,8 @@ import { addPushSubscription, pushPublicKey, pushReady, removePushSubscriptions 
 import { resolveClubConfig } from "@/lib/club-config";
 import { resolveSiteConfig } from "@/lib/site-config";
 import { monthStats } from "@/lib/stats";
+import { readBookingNotes } from "@/lib/booking-notes";
+import { saveSchedule as saveBarberSchedule } from "@/lib/barber-portal";
 
 export const dynamic = "force-dynamic";
 
@@ -70,6 +72,7 @@ async function panelData(email: string) {
     pushDevices: extra.push.length,
     push: { ready: pushReady(), publicKey: pushPublicKey() },
     latestAppointmentId: latestId,
+    bookingNotes: readBookingNotes(settings.clubConfig),
     services: serviceRows,
     barbers: barberRows,
     appointments: appointmentRows,
@@ -131,6 +134,15 @@ export async function POST(request: Request) {
         return reply(await admin.saveSitePhoto(String(body.slot), typeof body.url === "string" ? body.url : ""));
       case "setDepositPaid":
         return reply(await admin.setDepositPaid(body.id, body.paid));
+      case "setAppointmentStatus":
+        return reply(await admin.setAppointmentStatus(body.id, body.status));
+      case "saveBarberSchedule": {
+        const id = Number(body.id);
+        if (!Number.isInteger(id) || id < 1) return json({ ok: false, error: "Ese barbero ya no existe." }, 400);
+        return reply(await saveBarberSchedule(id, body.schedule ?? null));
+      }
+      case "saveAiAdvisor":
+        return reply(await club.saveAiAdvisor(input));
       case "cancelAppointment":
         return reply(await admin.cancelAppointment(body.id));
       case "saveTexts":

@@ -1,12 +1,63 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { ArrowUpRight, Star } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Star } from "lucide-react";
 import type { Texts } from "@/lib/texts";
 
 export type PublicReview = { id: number; name: string; rating: number; comment: string };
 
 const FIVE = [1, 2, 3, 4, 5];
+
+function ReviewCard({ review }: { review: PublicReview }) {
+  return (
+    <figure className="review-card">
+      <span className="review-stars" role="img" aria-label={`${review.rating} de 5 estrellas`}>
+        {FIVE.map((n) => <Star key={n} size={15} fill={n <= review.rating ? "currentColor" : "none"} />)}
+      </span>
+      <blockquote>{review.comment}</blockquote>
+      <figcaption>{review.name}</figcaption>
+    </figure>
+  );
+}
+
+/** A swipeable row of reviews (scroll snap, no library). It advances on its own unless the visitor is reading or prefers no motion. */
+function ReviewCarousel({ reviews }: { reviews: PublicReview[] }) {
+  const track = useRef<HTMLDivElement>(null);
+  const paused = useRef(false);
+  const [edges, setEdges] = useState({ start: true, end: reviews.length <= 1 });
+  const step = (direction: number) => {
+    const node = track.current;
+    if (!node) return;
+    const card = node.querySelector<HTMLElement>(".review-card");
+    const width = (card?.offsetWidth ?? node.clientWidth) + 16;
+    const atEnd = node.scrollLeft + node.clientWidth >= node.scrollWidth - 8;
+    node.scrollTo({ left: direction > 0 && atEnd ? 0 : node.scrollLeft + direction * width, behavior: "smooth" });
+  };
+  useEffect(() => {
+    const node = track.current;
+    if (!node) return;
+    const update = () => setEdges({ start: node.scrollLeft < 8, end: node.scrollLeft + node.clientWidth >= node.scrollWidth - 8 });
+    update();
+    node.addEventListener("scroll", update, { passive: true });
+    if (reviews.length < 2 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => node.removeEventListener("scroll", update);
+    const timer = window.setInterval(() => { if (!paused.current && document.visibilityState === "visible") step(1); }, 6500);
+    return () => { node.removeEventListener("scroll", update); window.clearInterval(timer); };
+  }, [reviews.length]);
+  const fits = edges.start && edges.end;
+  return (
+    <div className="review-carousel" onMouseEnter={() => { paused.current = true; }} onMouseLeave={() => { paused.current = false; }} onFocus={() => { paused.current = true; }} onBlur={() => { paused.current = false; }} onTouchStart={() => { paused.current = true; }}>
+      <div className="review-track" ref={track} tabIndex={0} aria-label="Reseñas de clientes" role="region">
+        {reviews.map((review, index) => <div className="review-slide" key={review.id} data-reveal style={{ ["--i" as string]: Math.min(index, 3) }}><ReviewCard review={review} /></div>)}
+      </div>
+      {!fits && (
+        <div className="review-nav">
+          <button type="button" aria-label="Reseña anterior" disabled={edges.start} onClick={() => step(-1)}><ChevronLeft size={20} /></button>
+          <button type="button" aria-label="Reseña siguiente" onClick={() => step(1)}><ChevronRight size={20} /></button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** The reviews the owner chose to show, and the form for customers to leave their own. */
 export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]; texts: Texts }) {
@@ -55,17 +106,7 @@ export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]
         </div>
 
         {reviews.length > 0 ? (
-          <div className="review-grid">
-            {reviews.map((review) => (
-              <figure className="review-card" key={review.id}>
-                <span className="review-stars" role="img" aria-label={`${review.rating} de 5 estrellas`}>
-                  {FIVE.map((n) => <Star key={n} size={15} fill={n <= review.rating ? "currentColor" : "none"} />)}
-                </span>
-                <blockquote>{review.comment}</blockquote>
-                <figcaption>{review.name}</figcaption>
-              </figure>
-            ))}
-          </div>
+          <ReviewCarousel reviews={reviews} />
         ) : (
           !open && status !== "sent" && (
             <div className="reviews-empty-cta">

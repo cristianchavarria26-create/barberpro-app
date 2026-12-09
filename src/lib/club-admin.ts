@@ -7,7 +7,7 @@ import { toMobile } from "@/lib/booking";
 import { getSettings } from "@/lib/data";
 import { ownerWhatsAppReady, sendOwnerWhatsApp } from "@/lib/notify";
 import { pushReady, sendOwnerPush } from "@/lib/push";
-import { cleanGallery, cleanUrl, resolveSiteConfig } from "@/lib/site-config";
+import { cleanGallery, cleanUrl, resolveAiAdvisor, resolveSiteConfig } from "@/lib/site-config";
 import type { Result } from "@/lib/admin";
 
 const OK: Result = { ok: true };
@@ -109,12 +109,12 @@ export async function saveGallery(input: unknown): Promise<Result> {
   const previous = resolveSiteConfig((await getSettings()).clubConfig).gallery;
   await mergeSiteConfig({ gallery: next });
   // Photos taken out of the gallery are deleted, unless they are still used somewhere else on the site.
-  const kept = new Set(next.map((item) => item.url));
+  const kept = new Set(next.flatMap((item) => [item.url, item.before ?? ""]));
   const current = await getSettings();
   const inUse = new Set([current.heroImage, current.aboutImage, current.visitImage]);
-  for (const item of previous) {
-    const match = UPLOADED.exec(item.url);
-    if (match && !kept.has(item.url) && !inUse.has(item.url)) {
+  for (const url of previous.flatMap((item) => [item.url, item.before ?? ""])) {
+    const match = UPLOADED.exec(url);
+    if (match && !kept.has(url) && !inUse.has(url)) {
       await db.delete(images).where(and(eq(images.id, Number(match[1])), eq(images.private, false)));
     }
   }
@@ -186,4 +186,19 @@ export async function newBookings(sinceInput: unknown) {
     .orderBy(desc(appointments.id))
     .limit(20);
   return { latestId: latest.id, items };
+}
+
+/** Turns the AI cut advisor on or off and sets the address of the analysis service. */
+export async function saveAiAdvisor(input: unknown): Promise<Result> {
+  const source = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const endpoint = str(source.endpoint, 300);
+  if (endpoint) {
+    try {
+      if (new URL(endpoint).protocol !== "https:") return fail("La dirección del servicio debe empezar con https://");
+    } catch {
+      return fail("La dirección del servicio no es válida.");
+    }
+  }
+  await mergeSiteConfig({ aiAdvisor: resolveAiAdvisor({ enabled: source.enabled !== false, endpoint }) });
+  return OK;
 }

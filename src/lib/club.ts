@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, gte, inArray, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, lt, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers, clubLoginCodes, clubMembers, clubSessions, services } from "@/db/schema";
 import { isEmail, isPastTime } from "@/lib/booking";
@@ -152,7 +152,7 @@ export async function visitsFor(members: Pick<Member, "id" | "email">[]) {
       email: sql<string | null>`lower(${appointments.customerEmail})`,
     })
     .from(appointments)
-    .where(and(ne(appointments.status, "cancelled"), or(inArray(appointments.clubMemberId, ids), inArray(sql`lower(${appointments.customerEmail})`, emails))))
+    .where(and(notInArray(appointments.status, ["cancelled", "no_show"]), or(inArray(appointments.clubMemberId, ids), inArray(sql`lower(${appointments.customerEmail})`, emails))))
     .orderBy(desc(appointments.appointmentDate), desc(appointments.appointmentTime))
     .limit(5000);
   const byEmail = new Map(members.map((member) => [member.email.toLowerCase(), member.id]));

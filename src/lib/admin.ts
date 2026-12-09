@@ -176,6 +176,14 @@ export async function setDepositPaid(idInput: number, paid: boolean): Promise<Re
   return updated.length ? OK : fail("Esa reserva ya no existe.");
 }
 
+/** Attendance marked by the owner: "attended", "no_show", or back to "confirmed". */
+export async function setAppointmentStatus(idInput: number, status: unknown): Promise<Result> {
+  const id = toId(idInput);
+  if (status !== "attended" && status !== "no_show" && status !== "confirmed") return fail("Ese estado no existe.");
+  const updated = id ? await db.update(appointments).set({ status }).where(and(eq(appointments.id, id), ne(appointments.status, "cancelled"))).returning({ id: appointments.id }) : [];
+  return updated.length ? OK : fail("Esa reserva ya no existe o fue cancelada.");
+}
+
 export async function cancelAppointment(idInput: number): Promise<Result> {
   const id = toId(idInput);
   const updated = id ? await db.update(appointments).set({ status: "cancelled" }).where(eq(appointments.id, id)).returning({ id: appointments.id }) : [];

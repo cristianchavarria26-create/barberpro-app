@@ -45,6 +45,32 @@ const GROUPS = [
     ],
   },
   {
+    id: "cifras",
+    title: "Cifras animadas",
+    help: "Tres cifras que se cuentan solas al aparecer en pantalla. Escribe el número tal como quieres que se vea (8+, 5.000+, 4,9). Deja una cifra vacía para ocultarla; si las tres están vacías, la franja no se muestra.",
+    fields: [
+      { key: "stat1Value", label: "Cifra 1", text: "8+" },
+      { key: "stat1Label", label: "Cifra 1: texto", text: "AÑOS DE OFICIO" },
+      { key: "stat2Value", label: "Cifra 2", text: "5.000+" },
+      { key: "stat2Label", label: "Cifra 2: texto", text: "CORTES REALIZADOS" },
+      { key: "stat3Value", label: "Cifra 3", text: "4,9" },
+      { key: "stat3Label", label: "Cifra 3: texto", text: "NOTA DE NUESTROS CLIENTES" },
+    ],
+  },
+  {
+    id: "asesor",
+    title: "Asesor de cortes con IA",
+    help: "La sección donde el cliente sube una selfie y recibe sugerencias. Se activa o desactiva en la pestaña Club.",
+    fields: [
+      { key: "aiKicker", label: "Frase pequeña", text: "ASESOR DE CORTES" },
+      { key: "aiTitle1", label: "Título, línea 1", text: "¿NO SABES QUÉ" },
+      { key: "aiTitle2", label: "Título, línea 2 (en dorado)", text: "CORTE TE QUEDA?", required: true },
+      { key: "aiText", label: "Párrafo", text: "Sácate una selfie y nuestra IA te sugiere 3 cortes según la forma de tu rostro. Después lo reservas en un toque.", multiline: true },
+      { key: "aiButton", label: "Botón", text: "PROBAR EL ASESOR", required: true },
+      { key: "aiPrivacy", label: "Nota de privacidad (va después de «La foto no se guarda.»)", text: "Se analiza al momento y se descarta.", required: true },
+    ],
+  },
+  {
     id: "franja",
     title: "Franja de reserva",
     fields: [
@@ -56,6 +82,10 @@ const GROUPS = [
       { key: "quickDate", label: "Etiqueta: fecha", text: "FECHA" },
       { key: "quickAny", label: "Opción: cualquier barbero", text: "Cualquiera", required: true },
       { key: "quickButton", label: "Botón", text: "VER HORAS", required: true },
+      { key: "nextSlotLabel", label: "Aviso de la próxima hora libre (portada)", text: "PRÓXIMA HORA LIBRE" },
+      { key: "mobileBook", label: "Barra inferior en celulares: reservar", text: "RESERVAR", required: true },
+      { key: "mobileWhatsapp", label: "Barra inferior en celulares: WhatsApp", text: "WHATSAPP", required: true },
+      { key: "mobileMap", label: "Barra inferior en celulares: cómo llegar", text: "CÓMO LLEGAR", required: true },
       { key: "quickNote1", label: "Nota 1 bajo la franja", text: "RESERVA ONLINE EN MENOS DE UN MINUTO" },
       { key: "quickDepositNote", label: "Nota 2 (cuando hay abono)", text: "ABONAS {abono} PARA CONFIRMAR TU HORA", hint: "{abono} se reemplaza por el monto del abono." },
       { key: "quickNoDeposit", label: "Nota 2 (cuando no hay abono)", text: "SIN PAGO POR ADELANTADO" },
