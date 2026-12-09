@@ -56,7 +56,18 @@ export async function getSettings(): Promise<SiteSettings> {
     [row] = await db.select().from(settings).where(eq(settings.id, 1));
   }
   if (!row) throw new Error("Site settings are missing");
-  return row;
+  return { ...row, clubConfig: withoutSecrets(row.clubConfig) };
+}
+
+/**
+ * club_config without the barbers' password hashes (barberAccounts). Every settings object the app builds
+ * comes from getSettings(), so nothing that serialises it can leak them; only lib/barber-auth reads them.
+ */
+export function withoutSecrets(clubConfig: unknown): Record<string, unknown> {
+  if (!clubConfig || typeof clubConfig !== "object" || Array.isArray(clubConfig)) return {};
+  const { barberAccounts: _hidden, ...rest } = clubConfig as Record<string, unknown>;
+  void _hidden;
+  return rest;
 }
 
 /** Public site content: only the services and barbers marked as visible. */

@@ -17,11 +17,17 @@ export const dynamic = "force-dynamic";
 
 export default async function BarberPage() {
   const site = await loadSiteData().catch(() => null);
+  const templates = {
+    confirm: site?.texts.waConfirm ?? "Hola {nombre}, te confirmo tu hora de {servicio} el {fecha} a las {hora} hrs.",
+    remind: site?.texts.waRemind ?? "Hola {nombre}, te recuerdo tu hora del {fecha} a las {hora} hrs.",
+    reschedule: site?.texts.waReschedule ?? "Hola {nombre}, necesito reprogramar tu hora del {fecha} a las {hora} hrs. ¿Qué otro día te acomoda?",
+    address: site ? `${site.settings.address}, ${site.settings.commune}, ${site.settings.city}` : "",
+  };
   const brand = site ? `${site.texts.brandName.replace(/\.$/, "")} ${site.texts.brandTagline}`.trim() : "";
   return (
     <>
       {site && <style dangerouslySetInnerHTML={{ __html: themeCss(site.theme) }} />}
-      <BarberApp brand={brand} />
+      <BarberApp brand={brand} templates={templates} />
     </>
   );
 }

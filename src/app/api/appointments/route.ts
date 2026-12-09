@@ -127,7 +127,7 @@ export async function POST(request: Request) {
       const alert = ownerAlertText(booking, shop.brand);
       await Promise.allSettled([
         sendOwnerWhatsApp({ phone: extra.ownerAlerts.callmebotPhone, apikey: extra.ownerAlerts.callmebotKey }, alert),
-        sendOwnerPush(extra.push, { title: `Nueva reserva · ${time} hrs`, body: alert.split("\n").slice(1).join("\n"), url: "/admin", tag: `reserva-${created.id}` }, site.settings.email),
+        sendOwnerPush(extra.push, { title: alert.split("\n")[0], body: alert.split("\n")[1], url: "/admin", tag: `reserva-${created.id}` }, site.settings.email),
         // A member's missing name or phone is completed from the reservation.
         member && !member.phone ? db.update(clubMembers).set({ phone }).where(eq(clubMembers.id, member.id)) : Promise.resolve(),
         saveBookingNote(created.id, note),

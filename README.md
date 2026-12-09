@@ -51,28 +51,39 @@ npm run typecheck && npm run lint
 
 La base de datos se prepara sola al primer arranque (ver `docs/DATABASE.md`).
 
-## Portal de barberos (`/barbero`)
+## Qué ve cada uno
 
-1. En el panel, pestaña **Equipo**, escribe el **correo** de cada barbero y deja marcado "Visible en el sitio".
-   Con el botón **Copiar invitación al portal** obtienes un mensaje listo para mandarle por WhatsApp.
-2. El barbero entra a `https://TU-SITIO/barbero`, escribe ese correo y recibe un **código de 6 números**
-   (se necesitan las variables SMTP). No hay contraseñas.
-3. En su portal puede:
-   - **Agenda**: hoy, próximas y anteriores, con nombre, servicio, hora, teléfono (llamar / WhatsApp), estado del
-     abono y comprobante. Marca **Asistió**, **No vino** o **Cancela** (solo sus propias reservas).
-   - **Horario**: su horario semanal propio (o seguir el del local) y sus **días libres / bloqueos**.
-   - **Perfil**: nombre, especialidad, foto y datos para recibir el abono. El correo solo lo cambia el dueño.
-   - Avisos en el navegador mientras el portal está abierto (revisa cada 30 segundos).
+- **Panel del dueño (`/admin`) = lo general:** datos del local, apariencia/paleta, textos, fotos y galería, servicios y
+  precios, club, asesor IA, avisos, reseñas, horario del local, **cierres del local** y el **equipo** (agregar o quitar
+  barberos, el correo con que cada uno puede crear su cuenta, activo sí/no, reiniciar su cuenta). La pestaña
+  **Resumen** muestra solo cifras (hoy, 7 días, por barbero, abonos por revisar) y las últimas reservas en una línea
+  ("Nueva reserva con Matías, jue 10 dic 16:00"), sin datos de clientes. **Estadísticas** suma totales por barbero.
+  Los avisos al dueño (en el panel, push y WhatsApp CallMeBot) también son un resumen sin nombre ni teléfono del cliente.
+- **App del barbero (`/barbero` y el APK) = lo individual:** su agenda con los datos y el contacto de cada cliente
+  (llamar, WhatsApp con mensajes listos para confirmar/recordar/reprogramar), revisión de comprobantes y abono
+  recibido, asistencia, cancelar, su horario semanal, sus días libres, su perfil (nombre, especialidad, foto, datos
+  para el abono), sus cifras del mes y avisos de reservas nuevas.
 
-El dueño mantiene el control total: en **Equipo** también puede ver y cambiar el horario de cada barbero, y en
-**Reservas** marcar asistencia. Si el dueño cambia el correo de un barbero o lo oculta, sus sesiones se cierran solas.
+## Cuentas de barberos (correo + contraseña)
 
-**Horarios:** cuando un barbero tiene horario propio, ese manda para sus reservas (aunque el local figure cerrado ese
-día); si no lo tiene, usa el del local. Los bloqueos del local (cierre total) siempre se respetan.
+1. En el panel, pestaña **Equipo**, agrega al barbero con su **nombre y correo** y copia la invitación.
+2. En la app (o `/barbero`), el barbero toca **Crear cuenta**: nombre, ese correo y una contraseña (mínimo 8, repetida).
+   Solo funciona si el correo coincide (sin importar mayúsculas) con un barbero activo del equipo que aún no tenga
+   cuenta; si no, ve "Pide al dueño que agregue tu correo en el equipo". Se le envía un **código de 6 números** al
+   correo (una sola vez, se necesitan las variables SMTP) y con él queda creada la cuenta.
+3. Después entra con **Ingresar** (correo + contraseña). **Olvidé mi contraseña** envía un código y permite elegir una
+   nueva. En **Perfil** puede cambiar su contraseña.
+4. Seguridad: scrypt (`node:crypto`, N=16384, r=8, p=1) con sal propia y comparación en tiempo constante; 5 intentos
+   fallidos bloquean la cuenta 15 minutos (y hay límite por IP). La sesión (cookie `httpOnly` en la web, `Bearer` en la
+   app) lleva una versión de contraseña: cambiarla, que el dueño **reinicie la cuenta**, cambie el correo, desactive o
+   quite al barbero cierra todas sus sesiones.
+5. El dueño nunca ve la contraseña: solo "Cuenta creada / Sin cuenta aún" y el botón **Reiniciar su cuenta**.
 
-**Cómo se guarda (sin tablas nuevas):** los códigos de acceso usan `club_login_codes` con una clave que nunca puede
-coincidir con un correo de socio del club; las sesiones son tokens firmados (HMAC) en una cookie `httpOnly` (web) o en
-el encabezado `Authorization: Bearer` (app); el horario va en `barbers.schedule` y los días libres en `blocks`.
+**Cómo se guarda (sin tablas ni columnas nuevas):** las cuentas van en `settings.club_config.barberAccounts`
+(por id de barbero). `getSettings()` quita esa clave, así que ningún sitio, panel ni API que envíe la configuración
+puede filtrarla; solo `src/lib/barber-auth.ts` la lee, con su propia consulta, y cada escritura toca solo la entrada de
+ese barbero en una sentencia SQL. Los códigos usan `club_login_codes` con una clave propia por propósito
+(crear cuenta / recuperar). El horario va en `barbers.schedule` y los días libres en `blocks`.
 
 API para la app (también sirve para otras integraciones):
 

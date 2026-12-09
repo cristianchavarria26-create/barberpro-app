@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { adminQuery } from "./api";
 import { formatPrice } from "@/lib/booking";
 
-type Stats = { month: string; reservations: number; cancelled: number; revenue: number; depositsPaid: number; newCustomers: number; services: { name: string; count: number }[] };
+type Stats = { month: string; reservations: number; cancelled: number; revenue: number; depositsPaid: number; newCustomers: number; services: { name: string; count: number }[]; barbers: { barberId: number; name: string; reservations: number; attended: number; noShow: number; cancelled: number; revenue: number }[] };
 
 const shift = (month: string, by: number) => {
   const [year, number] = month.split("-").map(Number);
@@ -71,6 +71,22 @@ export default function StatsPanel({ today }: { today: string }) {
                 </li>
               ))}
             </ol>
+          </div>
+          <div className="admin-card">
+            <h2>Totales por barbero</h2>
+            {current.barbers.length === 0 && <p className="admin-hint">Todavía no hay reservas en este mes.</p>}
+            {current.barbers.length > 0 && (
+              <div className="stat-table-wrap">
+                <table className="stat-table">
+                  <thead><tr><th scope="col">Barbero</th><th scope="col">Reservas</th><th scope="col">Asistió</th><th scope="col">No vino</th><th scope="col">Canceladas</th><th scope="col">Ingresos estimados</th></tr></thead>
+                  <tbody>
+                    {current.barbers.map((row) => (
+                      <tr key={row.barberId}><th scope="row">{row.name}</th><td>{row.reservations}</td><td>{row.attended}</td><td>{row.noShow}</td><td>{row.cancelled}</td><td>{formatPrice(row.revenue)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
           <p className="admin-hint stat-note">
             Las cifras cuentan las reservas cuya fecha cae en el mes. Los ingresos son una estimación: suman el precio de cada reserva no cancelada,

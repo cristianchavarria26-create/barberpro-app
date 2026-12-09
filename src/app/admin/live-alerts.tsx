@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, CalendarDays, Crown, X } from "lucide-react";
+import { BellRing, CalendarDays, X } from "lucide-react";
 import { adminCall, adminQuery } from "./api";
-import { WhatsAppIcon, whatsappLink } from "@/app/components/whatsapp";
-import { formatDate, formatPrice } from "@/lib/booking";
-import { fill, type Texts } from "@/lib/texts";
+import { formatDate } from "@/lib/booking";
 
-export type NewBooking = { id: number; serviceName: string; barberName: string; date: string; time: string; customerName: string; customerPhone: string; price: number; club: boolean };
+/** A new reservation as the owner hears about it: a summary, without the customer's data. */
+export type NewBooking = { id: number; serviceName: string; barberName: string; date: string; time: string };
+
+export const summaryLine = (item: Pick<NewBooking, "barberName" | "date" | "time">) => `Nueva reserva con ${item.barberName.split(" ")[0]}, ${formatDate(item.date, { weekday: "short", day: "numeric", month: "short" })} ${item.time}`;
 
 const POLL_MS = 20_000;
 const SW_URL = "/admin-sw.js";
@@ -151,11 +152,7 @@ export function useLiveBookings(initialLatest: number, onNew: () => void, onExpi
       setUnread((count) => count + items.length);
       chime();
       for (const item of items.slice(0, 3)) {
-        void showSystemNotification(
-          `Nueva reserva · ${formatDate(item.date, { weekday: "short", day: "numeric", month: "short" })} ${item.time}`,
-          `${item.customerName} · ${item.serviceName} con ${item.barberName}`,
-          `reserva-${item.id}`,
-        );
+        void showSystemNotification(summaryLine(item), item.serviceName, `reserva-${item.id}`);
       }
       callbacks.current.onNew();
     };
@@ -181,28 +178,22 @@ export function useLiveBookings(initialLatest: number, onNew: () => void, onExpi
   return { alerts, unread, dismiss, clearUnread };
 }
 
-/** The stack of new-reservation cards in the corner of the panel. */
-export function LiveAlerts({ alerts, texts, brand, address, onDismiss, onOpen }: { alerts: NewBooking[]; texts: Texts; brand: string; address: string; onDismiss: (id: number) => void; onOpen: () => void }) {
+/** The stack of new-reservation cards in the corner of the panel: one summary line each. */
+export function LiveAlerts({ alerts, onDismiss, onOpen }: { alerts: NewBooking[]; onDismiss: (id: number) => void; onOpen: () => void }) {
   if (!alerts.length) return null;
   return (
     <div className="live-alerts" role="region" aria-label="Reservas nuevas" aria-live="polite">
-      {alerts.map((item) => {
-        const values = { nombre: item.customerName.split(" ")[0], fecha: formatDate(item.date), hora: item.time, barbero: item.barberName, servicio: item.serviceName, direccion: address, marca: brand, reserva: String(item.id).padStart(4, "0") };
-        const wa = whatsappLink(item.customerPhone, fill(texts.waConfirm, values));
-        return (
-          <article className="live-alert" key={item.id}>
-            <button type="button" className="live-alert-close" onClick={() => onDismiss(item.id)} aria-label="Cerrar aviso"><X size={15} /></button>
-            <p className="live-alert-kicker"><BellRing size={13} aria-hidden="true" /> NUEVA RESERVA · Nº {values.reserva}{item.club && <span><Crown size={11} aria-hidden="true" /> SOCIO</span>}</p>
-            <strong>{item.customerName}</strong>
-            <span>{item.serviceName} con {item.barberName} · {formatPrice(item.price)}</span>
-            <span className="live-alert-when"><CalendarDays size={13} aria-hidden="true" /> {formatDate(item.date, { weekday: "long", day: "numeric", month: "long" })}, {item.time} hrs</span>
-            <div className="live-alert-actions">
-              {wa && <a className="admin-btn wa" href={wa} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={14} /> Avisar por WhatsApp</a>}
-              <button type="button" className="admin-btn" onClick={() => { onOpen(); onDismiss(item.id); }}>Ver reservas</button>
-            </div>
-          </article>
-        );
-      })}
+      {alerts.map((item) => (
+        <article className="live-alert" key={item.id}>
+          <button type="button" className="live-alert-close" onClick={() => onDismiss(item.id)} aria-label="Cerrar aviso"><X size={15} /></button>
+          <p className="live-alert-kicker"><BellRing size={13} aria-hidden="true" /> NUEVA RESERVA · Nº {String(item.id).padStart(4, "0")}</p>
+          <strong>{summaryLine(item)}</strong>
+          <span className="live-alert-when"><CalendarDays size={13} aria-hidden="true" /> {item.serviceName}</span>
+          <div className="live-alert-actions">
+            <button type="button" className="admin-btn" onClick={() => { onOpen(); onDismiss(item.id); }}>Ver resumen</button>
+          </div>
+        </article>
+      ))}
     </div>
   );
 }

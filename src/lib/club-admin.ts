@@ -17,6 +17,8 @@ const str = (value: unknown, max: number) => (typeof value === "string" ? value.
 
 /** Merges keys into settings.club_config in one statement, leaving every other key as it is. */
 async function mergeSiteConfig(patch: Record<string, unknown>) {
+  // Barber accounts are only ever written by lib/barber-auth.
+  if ("barberAccounts" in patch) throw new Error("barberAccounts cannot be merged from here");
   await db.update(settings).set({ clubConfig: sql`${settings.clubConfig} || ${JSON.stringify(patch)}::jsonb` }).where(eq(settings.id, 1));
 }
 
@@ -164,7 +166,7 @@ export async function latestAppointmentId() {
   return latest.id;
 }
 
-/** Reservations created after the last one the panel has seen: what the live alerts are made of. */
+/** Reservations created after the last one the panel has seen: what the live alerts are made of. A summary only, without customer data. */
 export async function newBookings(sinceInput: unknown) {
   const since = Number.isInteger(sinceInput) && (sinceInput as number) >= 0 ? (sinceInput as number) : 0;
   const latest = { id: await latestAppointmentId() };
@@ -176,10 +178,6 @@ export async function newBookings(sinceInput: unknown) {
       barberName: appointments.barberName,
       date: appointments.appointmentDate,
       time: appointments.appointmentTime,
-      customerName: appointments.customerName,
-      customerPhone: appointments.customerPhone,
-      price: appointments.price,
-      club: sql<boolean>`${appointments.clubMemberId} is not null`,
     })
     .from(appointments)
     .where(gt(appointments.id, since))

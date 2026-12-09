@@ -207,10 +207,12 @@ export async function sendClubCode(email: string, code: string, brand: string, n
   return (await sendMail(email, `${code} es tu código para el club de ${brand}`, text)) === "sent";
 }
 
-/** The sign-in code for a barber's portal. */
-export async function sendBarberCode(email: string, code: string, brand: string, name: string): Promise<boolean> {
-  const text = [`Hola ${oneLine(name).split(" ")[0]}:`, "", `Tu código para entrar al portal de barberos de ${brand} es:`, "", `    ${code}`, "", "Vence en 10 minutos y solo sirve una vez.", "Si no lo pediste, puedes ignorar este correo.", "", brand].join("\n");
-  return (await sendMail(email, `${code} es tu código del portal de barberos`, text)) === "sent";
+/** The code that proves a barber's email: to create their portal account, or to choose a new password. */
+export async function sendBarberCode(email: string, code: string, brand: string, name: string, purpose: "signup" | "reset"): Promise<boolean> {
+  const what = purpose === "signup" ? `crear tu cuenta en el portal de barberos de ${brand}` : `cambiar tu contraseña del portal de barberos de ${brand}`;
+  const text = [`Hola ${oneLine(name).split(" ")[0]}:`, "", `Tu código para ${what} es:`, "", `    ${code}`, "", "Vence en 10 minutos y solo sirve una vez.", "Si no lo pediste, puedes ignorar este correo: nadie puede entrar sin él.", "", brand].join("\n");
+  const subject = purpose === "signup" ? `${code} es tu código para crear tu cuenta de barbero` : `${code} es tu código para cambiar tu contraseña`;
+  return (await sendMail(email, subject, text)) === "sent";
 }
 
 // Optional WhatsApp alert to the owner through CallMeBot (free, personal use). It is configured in the
@@ -221,12 +223,15 @@ export function ownerWhatsAppReady(config: OwnerWhatsApp) {
   return Boolean(toMobile(config.phone) && /^[\w-]{4,80}$/.test(config.apikey));
 }
 
-export function ownerAlertText(booking: Pick<Booking, "id" | "service" | "barber" | "date" | "time" | "customerName" | "customerPhone" | "price">, brand: string) {
+/**
+ * The owner's alert for a new reservation: a general summary, without the customer's personal data
+ * (each barber sees their own customers in their app). "Nueva reserva con Matías, jue 10 dic 16:00".
+ */
+export function ownerAlertText(booking: Pick<Booking, "id" | "service" | "barber" | "date" | "time" | "price">, brand: string) {
   return [
-    `Nueva reserva Nº ${reference(booking.id)} en ${brand}`,
-    `${oneLine(booking.customerName)} · ${oneLine(booking.customerPhone)}`,
-    `${booking.service} con ${booking.barber}`,
-    `${formatDate(booking.date, { weekday: "short", day: "numeric", month: "short" })}, ${booking.time} hrs · ${formatPrice(booking.price)}`,
+    `Nueva reserva con ${oneLine(booking.barber).split(" ")[0]}, ${formatDate(booking.date, { weekday: "short", day: "numeric", month: "short" })} ${booking.time}`,
+    `${booking.service} · ${formatPrice(booking.price)} · Nº ${reference(booking.id)}`,
+    brand,
   ].join("\n");
 }
 

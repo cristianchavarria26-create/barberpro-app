@@ -1,4 +1,4 @@
-import { asc, desc, gte, sql } from "drizzle-orm";
+import { and, asc, desc, gte, isNull, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers, blocks, reviews, services } from "@/db/schema";
 import * as admin from "@/lib/admin";
@@ -10,60 +10,50 @@ import { mailReady, smsReady } from "@/lib/notify";
 import { addPushSubscription, pushPublicKey, pushReady, removePushSubscriptions } from "@/lib/push";
 import { resolveClubConfig } from "@/lib/club-config";
 import { resolveSiteConfig } from "@/lib/site-config";
-import { monthStats } from "@/lib/stats";
-import { readBookingNotes } from "@/lib/booking-notes";
-import { saveSchedule as saveBarberSchedule } from "@/lib/barber-portal";
+import { monthStats, shopOverview } from "@/lib/stats";
+import { barbersWithAccount } from "@/lib/barber-auth";
 
 export const dynamic = "force-dynamic";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 const reply = (result: admin.Result) => json(result, result.ok ? 200 : 400);
 
-/** Everything the panel shows once the owner is signed in. */
+/**
+ * Everything the panel shows once the owner is signed in. The panel is for the shop as a whole: each
+ * barber's reservations, customers, receipts, hours and profile live in their own app (/barbero), so
+ * nothing here carries a customer's personal data or a barber's agenda — only counts and summaries.
+ */
 async function panelData(email: string) {
-  const [settings, serviceRows, barberRows, appointmentRows, reviewRows, blockRows] = await Promise.all([
+  const today = todayInChile();
+  const [settings, serviceRows, barberRows, reviewRows, blockRows, overview, slots] = await Promise.all([
     getSettings(),
     db.select().from(services).orderBy(asc(services.id)),
-    db.select().from(barbers).orderBy(asc(barbers.id)),
     db
-      .select({
-        id: appointments.id,
-        serviceName: appointments.serviceName,
-        barberName: appointments.barberName,
-        barberId: appointments.barberId,
-        date: appointments.appointmentDate,
-        time: appointments.appointmentTime,
-        duration: appointments.duration,
-        price: appointments.price,
-        depositAmount: appointments.depositAmount,
-        depositPaid: appointments.depositPaid,
-        status: appointments.status,
-        customerName: appointments.customerName,
-        customerPhone: appointments.customerPhone,
-        customerEmail: appointments.customerEmail,
-        hasReceipt: sql<boolean>`${appointments.receiptImageId} is not null`,
-        customerNotice: appointments.customerNotice,
-        barberNotice: appointments.barberNotice,
-        club: sql<boolean>`${appointments.clubMemberId} is not null`,
-      })
-      .from(appointments)
-      .orderBy(desc(appointments.appointmentDate), desc(appointments.appointmentTime))
-      .limit(500),
+      .select({ id: barbers.id, name: barbers.name, role: barbers.role, photo: barbers.photo, email: barbers.email, active: barbers.active, hasPayment: sql<boolean>`length(trim(${barbers.paymentInstructions})) > 0`, ownHours: sql<boolean>`${barbers.schedule} is not null and jsonb_typeof(${barbers.schedule}) = 'array'` })
+      .from(barbers)
+      .orderBy(asc(barbers.id)),
     db
       .select({ id: reviews.id, name: reviews.name, rating: reviews.rating, comment: reviews.comment, status: reviews.status, date: reviews.createdAt })
       .from(reviews)
       .orderBy(desc(reviews.createdAt))
       .limit(300),
-    // Current and upcoming blocks, plus the last month so the calendar still shows them when looking back.
+    // Closures of the whole shop only; each barber manages their own time off in their app.
     db
       .select({ id: blocks.id, barberId: blocks.barberId, startDate: blocks.startDate, endDate: blocks.endDate, startTime: blocks.startTime, endTime: blocks.endTime, reason: blocks.reason })
       .from(blocks)
-      .where(gte(blocks.endDate, addDays(todayInChile(), -31)))
+      .where(and(isNull(blocks.barberId), gte(blocks.endDate, addDays(today, -31))))
       .orderBy(asc(blocks.startDate), asc(blocks.startTime), asc(blocks.id))
       .limit(300),
+    shopOverview(today),
+    // Occupied times only (no names or contacts), so a new closure can warn how many reservations it overlaps.
+    db
+      .select({ barberId: appointments.barberId, barberName: appointments.barberName, date: appointments.appointmentDate, time: appointments.appointmentTime, duration: appointments.duration })
+      .from(appointments)
+      .where(and(gte(appointments.appointmentDate, today), lte(appointments.appointmentDate, addDays(today, 730)), ne(appointments.status, "cancelled")))
+      .limit(3000),
   ]);
   const extra = resolveSiteConfig(settings.clubConfig);
-  const latestId = await club.latestAppointmentId();
+  const [latestId, withAccount] = await Promise.all([club.latestAppointmentId(), barbersWithAccount(barberRows)]);
   return {
     state: "ready",
     email,
@@ -72,13 +62,13 @@ async function panelData(email: string) {
     pushDevices: extra.push.length,
     push: { ready: pushReady(), publicKey: pushPublicKey() },
     latestAppointmentId: latestId,
-    bookingNotes: readBookingNotes(settings.clubConfig),
     services: serviceRows,
-    barbers: barberRows,
-    appointments: appointmentRows,
+    barbers: barberRows.map((row) => ({ ...row, hasAccount: withAccount.has(row.id) })),
+    overview,
+    slots,
     reviews: reviewRows,
     blocks: blockRows,
-    today: todayInChile(),
+    today,
     notify: { email: mailReady(), sms: smsReady() },
   };
 }
@@ -126,25 +116,16 @@ export async function POST(request: Request) {
         return reply(await admin.saveBarber(input));
       case "deleteBarber":
         return reply(await admin.deleteBarber(body.id));
+      case "resetBarberAccount":
+        return reply(await admin.resetBarberAccount(body.id));
       case "saveSettings":
         return reply(await admin.saveSettings(input));
       case "saveSchedule":
         return reply(await admin.saveSchedule(body.schedule));
       case "saveSitePhoto":
         return reply(await admin.saveSitePhoto(String(body.slot), typeof body.url === "string" ? body.url : ""));
-      case "setDepositPaid":
-        return reply(await admin.setDepositPaid(body.id, body.paid));
-      case "setAppointmentStatus":
-        return reply(await admin.setAppointmentStatus(body.id, body.status));
-      case "saveBarberSchedule": {
-        const id = Number(body.id);
-        if (!Number.isInteger(id) || id < 1) return json({ ok: false, error: "Ese barbero ya no existe." }, 400);
-        return reply(await saveBarberSchedule(id, body.schedule ?? null));
-      }
       case "saveAiAdvisor":
         return reply(await club.saveAiAdvisor(input));
-      case "cancelAppointment":
-        return reply(await admin.cancelAppointment(body.id));
       case "saveTexts":
         return reply(await admin.saveTexts(input));
       case "saveTheme":

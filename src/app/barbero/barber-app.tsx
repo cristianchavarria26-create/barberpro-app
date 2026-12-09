@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Ban, Bell, CalendarDays, Check, Clock3, LogOut, Mail, Phone, Plus, RefreshCw, Scissors, Settings, Trash2, Upload, UserRound, X } from "lucide-react";
+import { Ban, BarChart3, Bell, CalendarDays, Check, Clock3, Eye, EyeOff, Lock, LogOut, Mail, Phone, Plus, RefreshCw, Scissors, Settings, Trash2, Upload, UserRound, X } from "lucide-react";
 import { WhatsAppIcon } from "@/app/components/whatsapp";
 import { DAY_NAMES, WEEK_ORDER, formatDate, formatPrice, toMobile, type DaySchedule } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
+import { fill } from "@/lib/texts";
 
 type Booking = {
   id: number; serviceName: string; date: string; time: string; duration: number; price: number; depositAmount: number; depositPaid: boolean;
@@ -13,7 +14,11 @@ type Booking = {
 };
 type TimeOff = { id: number; barberId: number | null; startDate: string; endDate: string; startTime: string | null; endTime: string | null; reason: string; own: boolean };
 type Profile = { id: number; name: string; role: string; photo: string; email: string; paymentInstructions: string; schedule: DaySchedule[] | null };
-type Data = { profile: Profile; shopSchedule: DaySchedule[]; shopPhone: string; today: string; latestId: number; bookings: Booking[]; blocks: TimeOff[] };
+type Figures = { reservations: number; attended: number; noShow: number; cancelled: number; revenue: number; depositsPaid: number };
+type Stats = { month: string; current: Figures; previousMonth: string; previous: Figures };
+type Data = { profile: Profile; shopSchedule: DaySchedule[]; shopPhone: string; today: string; latestId: number; bookings: Booking[]; blocks: TimeOff[]; stats: Stats };
+/** The owner's ready-made WhatsApp messages ({nombre}, {fecha}, {hora}, {barbero}, {servicio}, {direccion}, {marca}, {reserva}). */
+export type WaTemplates = { confirm: string; remind: string; reschedule: string; address: string };
 type Answer = { ok: boolean; error?: string; expired?: boolean; token?: string } & Partial<Data>;
 
 const TOKEN_KEY = "barberpro_barber_token";
@@ -64,32 +69,69 @@ function waLink(phone: string, text: string) {
   return appMode() ? `whatsapp://send?phone=${mobile.slice(1)}&text=${encodeURIComponent(text)}` : `https://wa.me/${mobile.slice(1)}?text=${encodeURIComponent(text)}`;
 }
 
-function Login({ brand, onDone }: { brand: string; onDone: (data: Data) => void }) {
-  const [step, setStep] = useState<"email" | "code">("email");
+type Mode = "login" | "signup" | "forgot";
+
+function PasswordInput({ label, value, onChange, autoComplete }: { label: string; value: string; onChange: (value: string) => void; autoComplete: string }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <label className="bp-label">{label}
+      <span className="bp-input"><Lock size={16} /><input type={shown ? "text" : "password"} required minLength={autoComplete === "current-password" ? 1 : 8} maxLength={200} autoComplete={autoComplete} value={value} onChange={(event) => onChange(event.target.value)} /><button type="button" className="bp-icon-btn" aria-label={shown ? "Ocultar contraseña" : "Mostrar contraseña"} onClick={() => setShown(!shown)}>{shown ? <EyeOff size={16} /> : <Eye size={16} />}</button></span>
+    </label>
+  );
+}
+
+/** Ingresar (email + password), Crear cuenta (with the email the owner registered, proven with a code) and Olvidé mi contraseña. */
+function Auth({ brand, onDone }: { brand: string; onDone: (data: Data) => void }) {
+  const [mode, setMode] = useState<Mode>("login");
+  const [step, setStep] = useState<"form" | "code">("form");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
 
-  async function request(event?: FormEvent) {
-    event?.preventDefault();
-    setBusy(true); setError(""); setInfo("");
-    const answer = await call("request", { email });
-    setBusy(false);
-    if (!answer.ok) { setError(answer.error ?? "No pudimos enviar el código."); return; }
-    setStep("code");
-    setInfo(`Si ${email.trim()} está registrado en el equipo, te llegó un código de 6 números. Revisa también spam. Si no llega, pídele al dueño que agregue tu correo en el panel (Equipo).`);
-  }
+  const switchTo = (next: Mode) => { setMode(next); setStep("form"); setCode(""); setError(""); setInfo(""); setPassword(""); setConfirm(""); };
 
-  async function verify(event: FormEvent) {
-    event.preventDefault();
-    setBusy(true); setError("");
-    const answer = await call("verify", { email, code });
-    setBusy(false);
+  function finish(answer: Answer) {
     if (!answer.ok || !answer.profile) { setError(answer.error ?? "No pudimos iniciar tu sesión."); return; }
     if (answer.token) { storeToken(answer.token); tellApp({ type: "session", token: answer.token, barber: answer.profile.name, latestId: answer.latestId ?? 0 }); }
     onDone(answer as Data);
+  }
+
+  async function requestCode() {
+    const answer = mode === "signup" ? await call("signupStart", { email, name, password, confirm }) : await call("resetStart", { email });
+    if (!answer.ok) { setError(answer.error ?? "No pudimos enviar el código."); return; }
+    setStep("code");
+    setInfo(mode === "signup" ? `Te enviamos un código de 6 números a ${email.trim()}. Revisa también spam.` : `Si ${email.trim()} tiene una cuenta, le llegó un código de 6 números. Revisa también spam.`);
+  }
+
+  async function resend() {
+    setBusy(true); setError("");
+    try { await requestCode(); } finally { setBusy(false); }
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (mode !== "login" && step === "form") {
+      if (password.length < 8) { setError("La contraseña debe tener al menos 8 caracteres."); return; }
+      if (password !== confirm) { setError("Las contraseñas no coinciden."); return; }
+    }
+    setBusy(true);
+    try {
+      if (mode === "login") {
+        finish(await call("login", { email, password }));
+      } else if (step === "form") {
+        await requestCode();
+      } else {
+        finish(await call(mode === "signup" ? "signupFinish" : "resetFinish", { email, name, password, confirm, code }));
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -97,28 +139,45 @@ function Login({ brand, onDone }: { brand: string; onDone: (data: Data) => void 
       <div className="bp-auth-card">
         <span className="bp-auth-icon"><Scissors size={22} /></span>
         {brand && <p className="bp-kicker">{brand}</p>}
-        <h1>Portal de barberos</h1>
-        <p className="bp-muted">Tu agenda, tus horarios y avisos de cada reserva nueva. Entra con el correo que el local registró para ti.</p>
+        <h1>{mode === "forgot" ? "Nueva contraseña" : "App de barberos"}</h1>
+        <p className="bp-muted">Tu agenda, tus clientes, tus abonos y avisos de cada reserva nueva.</p>
         {appMode() && <button type="button" className="bp-link" onClick={() => tellApp({ type: "openSettings" })}>Ajustes de la app (dirección del sitio)</button>}
-        {step === "email" ? (
-          <form onSubmit={request} className="bp-form">
+        {mode !== "forgot" && (
+          <div className="bp-auth-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={mode === "login"} className={mode === "login" ? "active" : ""} onClick={() => switchTo("login")}>Ingresar</button>
+            <button type="button" role="tab" aria-selected={mode === "signup"} className={mode === "signup" ? "active" : ""} onClick={() => switchTo("signup")}>Crear cuenta</button>
+          </div>
+        )}
+        {step === "form" ? (
+          <form onSubmit={submit} className="bp-form">
+            {mode === "signup" && <p className="bp-hint">Usa el correo que el dueño registró para ti en el equipo. Te enviaremos un código para confirmarlo.</p>}
+            {mode === "forgot" && <p className="bp-hint">Escribe tu correo y elige tu nueva contraseña. Te enviaremos un código para confirmar que eres tú.</p>}
+            {mode === "signup" && (
+              <label className="bp-label">Tu nombre
+                <span className="bp-input"><UserRound size={16} /><input required minLength={2} maxLength={100} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Nombre y apellido" /></span>
+              </label>
+            )}
             <label className="bp-label">Tu correo
               <span className="bp-input"><Mail size={16} /><input type="email" required autoComplete="email" inputMode="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="tu@correo.cl" /></span>
             </label>
+            <PasswordInput label={mode === "login" ? "Contraseña" : mode === "signup" ? "Crea una contraseña (mínimo 8)" : "Nueva contraseña (mínimo 8)"} value={password} onChange={setPassword} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+            {mode !== "login" && <PasswordInput label="Repite la contraseña" value={confirm} onChange={setConfirm} autoComplete="new-password" />}
             {error && <p className="bp-error" role="alert">{error}</p>}
-            <button className="bp-btn primary" disabled={busy}>{busy ? "Enviando…" : "Enviarme un código"}</button>
+            <button className="bp-btn primary" disabled={busy}>{busy ? "Un momento…" : mode === "login" ? "Ingresar" : "Enviarme el código"}</button>
+            {mode === "login" && <button type="button" className="bp-link" onClick={() => switchTo("forgot")}>Olvidé mi contraseña</button>}
+            {mode === "forgot" && <button type="button" className="bp-link" onClick={() => switchTo("login")}>Volver a ingresar</button>}
           </form>
         ) : (
-          <form onSubmit={verify} className="bp-form">
+          <form onSubmit={submit} className="bp-form">
             {info && <p className="bp-info" role="status">{info}</p>}
             <label className="bp-label">Código de 6 números
               <span className="bp-input"><input className="bp-code" required inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} placeholder="••••••" /></span>
             </label>
             {error && <p className="bp-error" role="alert">{error}</p>}
-            <button className="bp-btn primary" disabled={busy || code.length !== 6}>{busy ? "Revisando…" : "Entrar"}</button>
+            <button className="bp-btn primary" disabled={busy || code.length !== 6}>{busy ? "Revisando…" : mode === "signup" ? "Crear mi cuenta" : "Guardar contraseña y entrar"}</button>
             <div className="bp-row-between">
-              <button type="button" className="bp-link" onClick={() => { setStep("email"); setCode(""); setError(""); }}>Cambiar correo</button>
-              <button type="button" className="bp-link" disabled={busy} onClick={() => request()}>Reenviar código</button>
+              <button type="button" className="bp-link" onClick={() => { setStep("form"); setCode(""); setError(""); }}>Volver</button>
+              <button type="button" className="bp-link" disabled={busy} onClick={() => void resend()}>Reenviar código</button>
             </div>
           </form>
         )}
@@ -127,10 +186,13 @@ function Login({ brand, onDone }: { brand: string; onDone: (data: Data) => void 
   );
 }
 
-function BookingCard({ item, today, shop, busy, onStatus, onDeposit, onReceipt }: { item: Booking; today: string; shop: string; busy: boolean; onStatus: (id: number, status: string, confirm?: string) => void; onDeposit: (id: number, paid: boolean) => void; onReceipt: (item: Booking) => void }) {
+function BookingCard({ item, today, shop, barber, templates, busy, onStatus, onDeposit, onReceipt }: { item: Booking; today: string; shop: string; barber: string; templates: WaTemplates; busy: boolean; onStatus: (id: number, status: string, confirm?: string) => void; onDeposit: (id: number, paid: boolean) => void; onReceipt: (item: Booking) => void }) {
   const first = item.customerName.split(" ")[0];
-  const when = `${formatDate(item.date, { weekday: "long", day: "numeric", month: "long" })} a las ${item.time}`;
-  const wa = waLink(item.customerPhone, `Hola ${first}, te escribo de ${shop} por tu reserva de ${item.serviceName} el ${when}.`);
+  const values = { nombre: first, fecha: formatDate(item.date), hora: item.time, barbero: barber, servicio: item.serviceName, direccion: templates.address, marca: shop, reserva: String(item.id).padStart(4, "0") };
+  const wa = waLink(item.customerPhone, fill(templates.confirm, values));
+  const remind = waLink(item.customerPhone, fill(templates.remind, values));
+  const reschedule = waLink(item.customerPhone, fill(templates.reschedule, values));
+  const target = appMode() ? undefined : "_blank";
   const past = item.date <= today;
   const cancelled = item.status === "cancelled";
   return (
@@ -152,7 +214,9 @@ function BookingCard({ item, today, shop, busy, onStatus, onDeposit, onReceipt }
         {!cancelled && (
           <div className="bp-actions">
             <a className="bp-btn small" href={`tel:${item.customerPhone.replace(/[^\d+]/g, "")}`}><Phone size={14} /> Llamar</a>
-            {wa && <a className="bp-btn small wa" href={wa} target={appMode() ? undefined : "_blank"} rel="noopener noreferrer"><WhatsAppIcon size={14} /> WhatsApp</a>}
+            {wa && <a className="bp-btn small wa" href={wa} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> Confirmar</a>}
+            {remind && !past && <a className="bp-btn small wa" href={remind} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> Recordar</a>}
+            {reschedule && !past && <a className="bp-btn small wa" href={reschedule} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> Reprogramar</a>}
             {past && item.status !== "attended" && <button type="button" className="bp-btn small" disabled={busy} onClick={() => onStatus(item.id, "attended")}><Check size={14} /> Asistió</button>}
             {past && item.status !== "no_show" && <button type="button" className="bp-btn small" disabled={busy} onClick={() => onStatus(item.id, "no_show")}><X size={14} /> No vino</button>}
             {item.status !== "confirmed" && <button type="button" className="bp-btn small" disabled={busy} onClick={() => onStatus(item.id, "confirmed")}>Deshacer</button>}
@@ -165,12 +229,13 @@ function BookingCard({ item, today, shop, busy, onStatus, onDeposit, onReceipt }
   );
 }
 
-function Agenda({ data, busy, act, onReceipt, shop }: { data: Data; busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string) => void; onReceipt: (item: Booking) => void; shop: string }) {
+function Agenda({ data, busy, act, onReceipt, shop, templates }: { data: Data; busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string) => void; onReceipt: (item: Booking) => void; shop: string; templates: WaTemplates }) {
   const [view, setView] = useState<"today" | "upcoming" | "past">("today");
   const { today } = data;
   const list = data.bookings.filter((item) => (view === "today" ? item.date === today : view === "upcoming" ? item.date > today : item.date < today));
   const ordered = view === "past" ? [...list].reverse() : list;
   const todayCount = data.bookings.filter((item) => item.date === today && item.status !== "cancelled").length;
+  const toReview = data.bookings.filter((item) => item.date >= today && item.status !== "cancelled" && item.depositAmount > 0 && !item.depositPaid && item.hasReceipt).length;
   const groups = useMemo(() => {
     const map = new Map<string, Booking[]>();
     for (const item of ordered) map.set(item.date, [...(map.get(item.date) ?? []), item]);
@@ -183,6 +248,7 @@ function Agenda({ data, busy, act, onReceipt, shop }: { data: Data; busy: boolea
   return (
     <section>
       <div className="bp-summary"><div><strong>{todayCount}</strong><span>{todayCount === 1 ? "reserva hoy" : "reservas hoy"}</span></div><div><strong>{data.bookings.filter((item) => item.date > today && item.status !== "cancelled").length}</strong><span>próximas</span></div></div>
+      {toReview > 0 && <p className="bp-info" role="status">{toReview === 1 ? "Tienes 1 comprobante de abono por revisar: ábrelo y, si el pago está bien, marca \"Abono recibido\"." : `Tienes ${toReview} comprobantes de abono por revisar: ábrelos y, si el pago está bien, marca "Abono recibido".`}</p>}
       <div className="bp-seg" role="tablist">
         {([["today", "Hoy"], ["upcoming", "Próximas"], ["past", "Anteriores"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "active" : ""} onClick={() => setView(id)}>{label}</button>)}
       </div>
@@ -190,7 +256,7 @@ function Agenda({ data, busy, act, onReceipt, shop }: { data: Data; busy: boolea
       {groups.map(([date, items]) => (
         <div key={date} className="bp-day">
           {view !== "today" && <h2 className="bp-day-title">{formatDate(date)}</h2>}
-          {items.map((item) => <BookingCard key={item.id} item={item} today={today} shop={shop} busy={busy} onStatus={onStatus} onDeposit={(id, paid) => act("setDepositPaid", { id, paid }, paid ? "Abono marcado como recibido." : "Abono marcado como pendiente.")} onReceipt={onReceipt} />)}
+          {items.map((item) => <BookingCard key={item.id} item={item} today={today} shop={shop} barber={data.profile.name} templates={templates} busy={busy} onStatus={onStatus} onDeposit={(id, paid) => act("setDepositPaid", { id, paid }, paid ? "Abono marcado como recibido." : "Abono marcado como pendiente.")} onReceipt={onReceipt} />)}
         </div>
       ))}
     </section>
@@ -285,16 +351,63 @@ function ProfileForm({ data, busy, act, onError }: { data: Data; busy: boolean; 
       <label className="bp-label">Nombre que ven los clientes<input required minLength={2} maxLength={100} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
       <label className="bp-label">Especialidad<input maxLength={80} value={form.role} placeholder="Ej: Especialista en fade" onChange={(event) => setForm({ ...form, role: event.target.value })} /></label>
       <label className="bp-label">Datos para transferirte el abono<textarea maxLength={1000} rows={4} value={form.paymentInstructions} placeholder={"Banco, tipo y número de cuenta\nNombre y RUT\nCorreo para el comprobante"} onChange={(event) => setForm({ ...form, paymentInstructions: event.target.value })} /></label>
-      <p className="bp-muted">Tu correo de acceso ({data.profile.email}) solo lo cambia el dueño del local.</p>
+      <p className="bp-muted">Tu correo de acceso ({data.profile.email}) solo lo cambia el dueño del local. Si lo cambia, tendrás que crear tu cuenta de nuevo con el correo nuevo.</p>
       <button className="bp-btn primary" disabled={busy || uploading}>Guardar perfil</button>
     </form>
   );
 }
 
-export default function BarberApp({ brand }: { brand: string }) {
+const monthLabel = (month: string) => new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`));
+
+function StatsView({ stats }: { stats: Stats }) {
+  const block = (title: string, figures: Figures) => (
+    <div className="bp-card">
+      <h2><BarChart3 size={17} /> {title}</h2>
+      <div className="bp-stats">
+        <div><strong>{figures.reservations}</strong><span>reservas</span></div>
+        <div><strong>{formatPrice(figures.revenue)}</strong><span>ingresos estimados</span></div>
+        <div><strong>{figures.attended}</strong><span>asistieron</span></div>
+        <div><strong>{figures.noShow}</strong><span>no vinieron</span></div>
+        <div><strong>{figures.cancelled}</strong><span>canceladas</span></div>
+        <div><strong>{formatPrice(figures.depositsPaid)}</strong><span>abonos recibidos</span></div>
+      </div>
+    </div>
+  );
+  return (
+    <section>
+      {block(`Este mes · ${monthLabel(stats.month)}`, stats.current)}
+      {block(`Mes anterior · ${monthLabel(stats.previousMonth)}`, stats.previous)}
+      <p className="bp-muted">Cuentan tus reservas por la fecha de la hora. Los ingresos son una estimación: suman el precio de las reservas que no se cancelaron ni quedaron como “no vino”.</p>
+    </section>
+  );
+}
+
+function PasswordForm({ busy, act }: { busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string, after?: () => void) => void }) {
+  const blank = { current: "", password: "", confirm: "" };
+  const [form, setForm] = useState(blank);
+  const [error, setError] = useState("");
+  return (
+    <form className="bp-card" onSubmit={(event) => {
+      event.preventDefault();
+      setError("");
+      if (form.password.length < 8) { setError("La contraseña nueva debe tener al menos 8 caracteres."); return; }
+      if (form.password !== form.confirm) { setError("Las contraseñas nuevas no coinciden."); return; }
+      act("changePassword", form, "Contraseña cambiada. Se cerró tu sesión en tus otros dispositivos.", () => setForm(blank));
+    }}>
+      <h2><Lock size={17} /> Cambiar contraseña</h2>
+      <PasswordInput label="Contraseña actual" value={form.current} onChange={(current) => setForm({ ...form, current })} autoComplete="current-password" />
+      <PasswordInput label="Contraseña nueva (mínimo 8)" value={form.password} onChange={(password) => setForm({ ...form, password })} autoComplete="new-password" />
+      <PasswordInput label="Repite la contraseña nueva" value={form.confirm} onChange={(confirm) => setForm({ ...form, confirm })} autoComplete="new-password" />
+      {error && <p className="bp-error" role="alert">{error}</p>}
+      <button className="bp-btn primary" disabled={busy}>Cambiar contraseña</button>
+    </form>
+  );
+}
+
+export default function BarberApp({ brand, templates }: { brand: string; templates: WaTemplates }) {
   const [data, setData] = useState<Data | null>(null);
   const [state, setState] = useState<"loading" | "login" | "ready" | "error">("loading");
-  const [tab, setTab] = useState<"agenda" | "hours" | "profile">("agenda");
+  const [tab, setTab] = useState<"agenda" | "hours" | "stats" | "profile">("agenda");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [receipt, setReceipt] = useState<{ url: string; title: string } | null>(null);
@@ -366,7 +479,7 @@ export default function BarberApp({ brand }: { brand: string }) {
 
   if (state === "loading") return <main className="bp-auth"><p className="bp-muted" role="status">Cargando tu agenda…</p></main>;
   if (state === "error") return <main className="bp-auth"><div className="bp-auth-card"><p>No pudimos cargar el portal. Revisa tu conexión.</p><button type="button" className="bp-btn primary" onClick={() => { setState("loading"); void load(); }}>Reintentar</button></div></main>;
-  if (state === "login" || !data) return <Login brand={brand} onDone={(next) => { setData(next); latest.current = next.latestId; setState("ready"); }} />;
+  if (state === "login" || !data) return <Auth brand={brand} onDone={(next) => { setData(next); latest.current = next.latestId; setState("ready"); }} />;
 
   const webNotifications = !appMode() && typeof window !== "undefined" && "Notification" in window && Notification.permission === "default";
 
@@ -385,13 +498,15 @@ export default function BarberApp({ brand }: { brand: string }) {
       </header>
       {webNotifications && <button type="button" className="bp-banner" onClick={() => { void Notification.requestPermission().then(() => setFresh((value) => value)); }}><Bell size={15} /> Activar avisos de reservas nuevas en este navegador (mientras el portal esté abierto)</button>}
       <main className="bp-main">
-        {tab === "agenda" && <Agenda data={data} busy={busy} act={act} onReceipt={openReceipt} shop={shop} />}
+        {tab === "agenda" && <Agenda data={data} busy={busy} act={act} onReceipt={openReceipt} shop={shop} templates={templates} />}
         {tab === "hours" && <Hours key={`${data.profile.id}-${JSON.stringify(data.profile.schedule)}`} data={data} busy={busy} act={act} />}
-        {tab === "profile" && <ProfileForm data={data} busy={busy} act={act} onError={(text) => setNotice({ ok: false, text })} />}
+        {tab === "stats" && data.stats && <StatsView stats={data.stats} />}
+        {tab === "profile" && <><ProfileForm data={data} busy={busy} act={act} onError={(text) => setNotice({ ok: false, text })} /><PasswordForm busy={busy} act={act} /></>}
       </main>
       <nav className="bp-tabbar" aria-label="Secciones">
         <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => { setTab("agenda"); setFresh(0); }}><CalendarDays size={20} /><span>Agenda</span></button>
         <button type="button" className={tab === "hours" ? "active" : ""} onClick={() => setTab("hours")}><Clock3 size={20} /><span>Horario</span></button>
+        <button type="button" className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}><BarChart3 size={20} /><span>Cifras</span></button>
         <button type="button" className={tab === "profile" ? "active" : ""} onClick={() => setTab("profile")}><UserRound size={20} /><span>Perfil</span></button>
       </nav>
       {notice && <p className={`bp-toast ${notice.ok ? "ok" : "error"}`} role="status">{notice.text}</p>}

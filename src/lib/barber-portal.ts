@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, gte, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers, blocks, images } from "@/db/schema";
 import { addDays, isValidDate, isValidTime, resolveBarberSchedule, timeToMinutes, todayInChile, type DaySchedule } from "@/lib/booking";
@@ -71,6 +71,7 @@ export async function portalData(barber: BarberRow) {
   ]);
   const notes = readBookingNotes(settingsRow.clubConfig);
   return {
+    stats: await ownStats(barber.id, today),
     profile: profileOf(barber),
     shopSchedule: settingsRow.schedule,
     shopPhone: settingsRow.phone,
@@ -192,4 +193,36 @@ export async function deleteTimeOff(barber: BarberRow, idInput: unknown): Promis
   // Only their own blocks: closures of the whole shop are the owner's.
   const removed = id ? await db.delete(blocks).where(and(eq(blocks.id, id), eq(blocks.barberId, barber.id))).returning({ id: blocks.id }) : [];
   return removed.length ? OK : fail("Ese bloqueo no es tuyo o ya no existe.");
+}
+
+/** The barber's own figures: this month and the month before (by reservation date). */
+export async function ownStats(barberId: number, today: string) {
+  const month = today.slice(0, 7);
+  const [year, number] = month.split("-").map(Number);
+  const previous = new Date(Date.UTC(year, number - 2, 1)).toISOString().slice(0, 7);
+  const next = new Date(Date.UTC(year, number, 1)).toISOString().slice(0, 10);
+  const rows = await db
+    .select({
+      month: sql<string>`to_char(${appointments.appointmentDate}::date, 'YYYY-MM')`,
+      reservations: sql<number>`(count(*) filter (where ${appointments.status} <> 'cancelled'))::int`,
+      attended: sql<number>`(count(*) filter (where ${appointments.status} = 'attended'))::int`,
+      noShow: sql<number>`(count(*) filter (where ${appointments.status} = 'no_show'))::int`,
+      cancelled: sql<number>`(count(*) filter (where ${appointments.status} = 'cancelled'))::int`,
+      revenue: sql<number>`coalesce(sum(${appointments.price}) filter (where ${appointments.status} not in ('cancelled', 'no_show')), 0)::int`,
+      depositsPaid: sql<number>`coalesce(sum(${appointments.depositAmount}) filter (where ${appointments.depositPaid} and ${appointments.status} <> 'cancelled'), 0)::int`,
+    })
+    .from(appointments)
+    .where(and(eq(appointments.barberId, barberId), gte(appointments.appointmentDate, `${previous}-01`), lt(appointments.appointmentDate, next)))
+    .groupBy(sql`1`);
+  const blank = { reservations: 0, attended: 0, noShow: 0, cancelled: 0, revenue: 0, depositsPaid: 0 };
+  const pick = (key: string) => {
+    const row = rows.find((item) => item.month === key);
+    return row ? { reservations: row.reservations, attended: row.attended, noShow: row.noShow, cancelled: row.cancelled, revenue: row.revenue, depositsPaid: row.depositsPaid } : blank;
+  };
+  return { month, current: pick(month), previousMonth: previous, previous: pick(previous) };
+}
+
+/** The name the barber chose when creating their account. */
+export async function renameBarber(barberId: number, name: string) {
+  if (name.trim().length >= 2) await db.update(barbers).set({ name: name.trim().slice(0, 100) }).where(eq(barbers.id, barberId));
 }
