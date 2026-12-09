@@ -9,7 +9,7 @@ type View = { state: "loading" | "error" } | Panel<AdminData>;
 
 const EXPIRED = "Tu sesión terminó. Ingresa de nuevo para seguir.";
 
-export default function AdminApp() {
+export default function AdminApp({ brand = "" }: { brand?: string }) {
   const [view, setView] = useState<View>({ state: "loading" });
   const [notice, setNotice] = useState("");
 
@@ -45,7 +45,7 @@ export default function AdminApp() {
     return <Dashboard data={view.data} onReload={load} onExpired={() => { setNotice(EXPIRED); setView({ state: "login" }); }} />;
   }
   if (view.state === "setup" || view.state === "login") {
-    return <AuthForm mode={view.state} notice={notice} onSubmit={submit} />;
+    return <AuthForm mode={view.state} notice={notice} brand={brand} onSubmit={submit} />;
   }
 
   return (

@@ -1031,3 +1031,15 @@ textarea:focus-visible{outline:2px solid var(--gold-deep);outline-offset:3px}
 .gallery-admin-actions .admin-btn{min-height:30px;padding:0 9px}
 @media(max-width:600px){.gallery-admin-grid input{font-size:16px}}
 .badge.club-badge{display:inline-flex;align-items:center;gap:3px;margin:0 0 0 7px;vertical-align:2px;background:color-mix(in srgb,var(--gold)24%,#fff);color:#6c5320}
+
+/* QA fixes: reward icons in the club dialog, stamp baseline, Spanish dates in sentence case, admin sign-in brand */
+.club-reward-callout .club-reward-icon{display:grid;margin:0;color:var(--gold);font-size:inherit}
+.club-stamp{position:relative}
+.club-stamp svg{position:absolute;top:4px;right:4px;width:10px;height:10px}
+.club-stamp.is-tier1 span,.club-stamp.is-goal span{font-size:11px}
+.club-tier-item,.club-reward-callout{align-items:center}
+.slots-heading p,.reservation-summary span,.success-details span{text-transform:none}
+.slots-heading p::first-letter,.reservation-summary span::first-letter,.success-details span::first-letter{text-transform:uppercase}
+.auth-page{grid-template-rows:auto auto;align-content:center;gap:18px}
+.auth-brand{display:flex;align-items:center;justify-content:center;gap:9px;margin:0;font-family:var(--font-title);font-size:22px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:color-mix(in srgb,var(--paper)90%,var(--gold))}
+.auth-brand svg{color:var(--gold);transform:rotate(-42deg)}

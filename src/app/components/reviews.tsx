@@ -50,7 +50,7 @@ export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]
           </div>
           <div className="section-heading-aside">
             {t.reviewsText && <p>{t.reviewsText}</p>}
-            {status !== "sent" && !open && <button type="button" className="button button-dark" onClick={() => setOpen(true)}>{t.reviewsButton} <ArrowUpRight size={16} /></button>}
+            {status !== "sent" && !open && reviews.length > 0 && <button type="button" className="button button-dark" onClick={() => setOpen(true)}>{t.reviewsButton} <ArrowUpRight size={16} /></button>}
           </div>
         </div>
 
@@ -69,7 +69,7 @@ export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]
         ) : (
           !open && status !== "sent" && (
             <div className="reviews-empty-cta">
-              <span className="reviews-empty-stars" aria-hidden="true">{FIVE.map((n) => <Star key={n} size={22} fill="currentColor" />)}</span>
+              <span className="reviews-empty-stars" aria-hidden="true">{FIVE.map((n) => <Star key={n} size={22} />)}</span>
               <div>
                 {t.reviewsEmptyTitle && <h3>{t.reviewsEmptyTitle}</h3>}
                 {t.reviewsEmpty && <p>{t.reviewsEmpty}</p>}

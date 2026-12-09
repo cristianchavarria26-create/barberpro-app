@@ -200,7 +200,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
                       <div className="club-reward-callout"><span className="club-reward-icon"><Gift size={18} aria-hidden="true" /></span><div><strong>A LAS {config.milestone1Visits} VISITAS</strong><span>{config.reward1Title}</span></div></div>
                       <div className="club-reward-callout"><span className="club-reward-icon"><Crown size={18} aria-hidden="true" /></span><div><strong>A LAS {total} VISITAS</strong><span>{config.reward2Title}</span></div></div>
                     </div>
-                    <ul className="club-perks-list">{[config.perk2, config.perk3].filter(Boolean).map((perk) => <li key={perk}><Check size={14} aria-hidden="true" />{perk}</li>)}</ul>
+                    <ul className="club-perks-list">{[config.perk1, config.perk2, config.perk3].filter(Boolean).map((perk) => <li key={perk}><Check size={14} aria-hidden="true" />{perk}</li>)}</ul>
                   </>
                 )}
                 <form className="club-auth-form" onSubmit={requestCode}>

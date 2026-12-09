@@ -2,12 +2,12 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Lock } from "lucide-react";
+import { ArrowLeft, Lock, Scissors } from "lucide-react";
 
 type Mode = "login" | "setup";
-type Props = { mode: Mode; notice: string; onSubmit: (mode: Mode, email: string, password: string) => Promise<string | null> };
+type Props = { mode: Mode; notice: string; brand?: string; onSubmit: (mode: Mode, email: string, password: string) => Promise<string | null> };
 
-export default function AuthForm({ mode, notice, onSubmit }: Props) {
+export default function AuthForm({ mode, notice, brand, onSubmit }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -31,6 +31,7 @@ export default function AuthForm({ mode, notice, onSubmit }: Props) {
 
   return (
     <main className="auth-page">
+      {brand && <p className="auth-brand"><Scissors size={16} aria-hidden="true" /> {brand}</p>}
       <div className="auth-card">
         <span className="auth-icon"><Lock size={19} /></span>
         <h1>{isSetup ? "Crea tu acceso" : "Administración"}</h1>
