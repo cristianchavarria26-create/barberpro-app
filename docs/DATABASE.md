@@ -44,3 +44,12 @@ alter table barbers add column if not exists schedule jsonb;
 `settings.club_config` guarda en un solo objeto JSON la configuración del club (activo, textos, visitas
 por premio) y, junto a ella, la galería de fotos (`gallery`), las redes sociales (`social`), el aviso por
 WhatsApp del dueño (`ownerAlerts`) y los dispositivos con notificaciones push (`push`).
+
+Otras claves dentro de `settings.club_config` (todas se agregan con un merge, sin tocar las demás):
+`aiAdvisor` (asesor de cortes con IA: `{ enabled, endpoint }`), `bookingNotes` (`{ "<id de reserva>": "nota" }`,
+solo las más recientes) y `barberDevices` (dispositivos para push nativo de la app de barberos, opcional).
+
+El portal de barberos no necesita tablas nuevas: usa `barbers.email` (acceso), `barbers.schedule` (horario propio,
+7 días como en `settings.schedule`, o `null` para usar el del local), `blocks.barber_id` (días libres) y
+`club_login_codes` (códigos de acceso, bajo una clave propia que no choca con los socios del club). En
+`appointments.status` aparecen dos valores nuevos además de `confirmed` y `cancelled`: `attended` y `no_show`.
