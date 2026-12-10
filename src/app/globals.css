@@ -1411,3 +1411,31 @@ textarea:focus-visible{outline:2px solid var(--gold-deep);outline-offset:3px}
 .chooser-option svg{color:var(--gold-deep)}
 .chooser-option strong{font-size:18px}
 .chooser-option span{font-size:14px;color:color-mix(in srgb,var(--dark) 70%,var(--paper))}
+
+/* Plan y pago (owner) and billing in /super */
+.admin-shopbar-link{background:none;border:0;padding:0;font:inherit;font-weight:700;text-decoration:underline;color:inherit;cursor:pointer}
+.billing-status h2{display:flex;align-items:center;gap:8px}
+.billing-status.suspended{border-color:#e6b4ae;background:#fdf1ef}
+.billing-line{font-size:14px;line-height:1.5;margin:0 0 12px}
+.billing-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:0}
+.billing-facts div{display:grid;gap:2px}
+.billing-facts dt{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b675c}
+.billing-facts dd{margin:0;font-size:13px}
+.billing-wait{display:flex;align-items:center;gap:6px;font-size:12px;margin:12px 0 0}
+.billing-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.billing-payer{max-width:380px;margin:12px 0}
+.billing-payer small{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none}
+.billing-plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-top:10px}
+.billing-plan{border:1px solid color-mix(in srgb, var(--dark) 12%, var(--paper));background:#fff;padding:16px;display:grid;gap:6px;align-content:start}
+.billing-plan.current{border-color:var(--gold-deep);box-shadow:inset 0 0 0 1px var(--gold-deep)}
+.billing-plan h3{margin:0;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+.billing-price{font-size:28px;font-weight:800;margin:0}
+.billing-every{font-size:12px;color:#5f5b51;margin:0 0 6px}
+.super-stats{grid-template-columns:repeat(3,1fr)}
+.super-billing{line-height:1.5}
+.super-plan small{font-size:11px;color:#5f5b51}
+.super-tools{display:grid;gap:10px;margin-top:10px;padding:10px;border:1px dashed color-mix(in srgb,var(--dark) 20%,var(--paper));border-radius:10px}
+.super-tools div{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+.super-tools label{display:grid;gap:4px;font-size:12px}
+.super-tools input,.super-tools select{min-height:36px;border-radius:8px;border:1px solid color-mix(in srgb,var(--dark) 18%,var(--paper));font:inherit;padding:0 8px;max-width:160px}
+@media (max-width:640px){.super-stats{grid-template-columns:repeat(2,1fr)}}

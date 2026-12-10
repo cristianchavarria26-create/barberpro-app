@@ -3,12 +3,13 @@
 import { useCallback, useState, useTransition, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Ban, BellRing, CalendarDays, Camera, Clock3, Crown, ExternalLink, LogOut, MapPin, Palette, Pencil, Plus, Scissors, Star, Trash2, TrendingUp, Users } from "lucide-react";
+import { Ban, BellRing, CalendarDays, Camera, Clock3, CreditCard, Crown, ExternalLink, LogOut, MapPin, Palette, Pencil, Plus, Scissors, Star, Trash2, TrendingUp, Users } from "lucide-react";
 import AlertsPanel from "./alerts-panel";
 import { adminCall, setToken, type Result } from "./api";
 import ClubPanel from "./club-panel";
 import { GalleryPanel, SocialPanel } from "./gallery-panel";
 import { LiveAlerts, useLiveBookings } from "./live-alerts";
+import BillingPanel, { billingLine, type Billing } from "./billing-panel";
 import BlocksPanel, { type AdminBlock } from "./blocks-panel";
 import BrandPanel from "./brand-panel";
 import { PhotoPicker } from "./photo-picker";
@@ -37,6 +38,7 @@ export type AdminData = {
   email: string;
   isSuperAdmin: boolean;
   shop: { id: number; slug: string; name: string; planStatus: "active" | "trial" | "suspended" };
+  billing: Billing;
   settings: SiteSettings;
   services: AdminService[];
   barbers: AdminBarber[];
@@ -74,6 +76,7 @@ const TABS = [
   { id: "textos", label: "Textos", icon: Pencil, help: "Todo lo que se lee en el sitio. Cambia lo que quieras y guarda; un texto vacío simplemente no se muestra." },
   { id: "resenas", label: "Reseñas", icon: Star, help: "Lo que escriben tus clientes. Tú eliges cuáles se muestran en la página." },
   { id: "apariencia", label: "Apariencia", icon: Palette, help: "Colores, tipografías, forma de los botones y logo del sitio, con vista previa." },
+  { id: "plan", label: "Plan y pago", icon: CreditCard, help: "El estado de tu plan BarberPro, los días que quedan de prueba o la fecha del próximo cobro, y los planes para pagar con tarjeta en Mercado Pago." },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -461,7 +464,8 @@ function TextsForm({ saved, run, pending }: PanelProps & { saved: Record<string,
 
 export default function Dashboard({ data, onReload, onExpired }: { data: AdminData; onReload: () => void; onExpired: () => void }) {
   const { email, settings, services, barbers, today } = data;
-  const [tab, setTab] = useState<TabId>("resumen");
+  // A suspended shop, or one coming back from Mercado Pago, opens on "Plan y pago".
+  const [tab, setTab] = useState<TabId>(() => (data.shop.planStatus === "suspended" || (typeof window !== "undefined" && window.location.search.includes("pago=")) ? "plan" : "resumen"));
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const current = TABS.find((item) => item.id === tab) ?? TABS[0];
@@ -509,8 +513,8 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
       </header>
       <div className={`admin-shopbar ${data.shop.planStatus === "suspended" ? "suspended" : ""}`} role="status">
         {data.shop.planStatus === "suspended"
-          ? <span><b>Tu barbería está suspendida.</b> Tu página muestra “no disponible” y no recibe reservas. Escríbenos para reactivarla.</span>
-          : <span>Tu página: <a href={`/${data.shop.slug}`} target="_blank" rel="noopener">/{data.shop.slug}</a>{data.shop.planStatus === "trial" ? " · Plan de prueba" : ""} · Tus barberos entran en <b>/barbero</b> o con la app BarberPro.</span>}
+          ? <span><b>Tu barbería está suspendida.</b> Tu página muestra “no disponible” y no recibe reservas. <button type="button" className="admin-shopbar-link" onClick={() => openTab("plan")}>Elegir plan / Pagar</button></span>
+          : <span>Tu página: <a href={`/${data.shop.slug}`} target="_blank" rel="noopener">/{data.shop.slug}</a>{data.shop.planStatus === "trial" ? <> · {billingLine(data.billing)} <button type="button" className="admin-shopbar-link" onClick={() => openTab("plan")}>Elegir plan</button></> : ""} · Tus barberos entran en <b>/barbero</b> o con la app BarberPro.</span>}
       </div>
       <nav className="admin-tabs" aria-label="Secciones del panel">
         <div className="admin-shell admin-tabs-inner">
@@ -561,6 +565,7 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
         {tab === "bloqueos" && <BlocksPanel blocks={data.blocks} barbers={barbers} slots={data.slots} today={today} run={run} pending={pending} />}
         {tab === "estadisticas" && <StatsPanel today={today} />}
         {tab === "resenas" && <ReviewsPanel reviews={data.reviews} run={run} pending={pending} />}
+        {tab === "plan" && <BillingPanel billing={data.billing} email={email} run={run} pending={pending} onReload={onReload} onError={showError} />}
         {tab === "apariencia" && <BrandPanel saved={settings.theme} brandName={brandName} brandTagline={resolveTexts(settings.texts).brandTagline} run={run} pending={pending} onError={showError} />}
       </main>
       <LiveAlerts alerts={live.alerts} onDismiss={live.dismiss} onOpen={() => openTab("resumen")} />
