@@ -1,6 +1,6 @@
 {
   "appId": "cl.barberpro.barberos",
-  "appName": "BarberPro Barberos",
+  "appName": "BarberPro",
   "webDir": "www",
   "server": {
     "androidScheme": "https",

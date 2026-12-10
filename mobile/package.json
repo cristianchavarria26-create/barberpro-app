@@ -2,7 +2,7 @@
   "name": "barberpro-barberos",
   "version": "1.0.0",
   "private": true,
-  "description": "BarberPro Barberos: app Android para que cada barbero vea su agenda y reciba avisos de reservas nuevas.",
+  "description": "BarberPro: app Android para dueños y barberos (agenda, clientes, abonos, panel del local y avisos de reservas nuevas).",
   "scripts": {
     "config": "node scripts/sync-config.mjs",
     "android:add": "npm run config && npx cap add android && bash scripts/prepare-android.sh",

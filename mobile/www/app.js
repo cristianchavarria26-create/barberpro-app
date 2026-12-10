@@ -1,5 +1,6 @@
 // BarberPro Barberos — app shell (Capacitor, Android).
-// It shows the barbershop site's portal (/barbero) full screen, lets the barber change the site address,
+// It opens the BarberPro chooser (/app: "Soy barbero" / "Soy dueño") full screen, lets the user change
+// the platform address,
 // and turns new reservations into notifications: every minute while the app is open, and about every
 // 15 minutes in the background through @capacitor/background-runner. Native push (Firebase Cloud
 // Messaging) is prepared but only starts if the app is built with Firebase (see registerNativePush).
@@ -35,7 +36,7 @@
     try {
       var parsed = new URL(text);
       if (parsed.protocol !== "https:") return "";
-      return parsed.origin + parsed.pathname.replace(/\/barbero\/?$/, "").replace(/\/+$/, "");
+      return parsed.origin + parsed.pathname.replace(/\/(barbero|app|admin)\/?$/, "").replace(/\/+$/, "");
     } catch (e) { return ""; }
   }
 
@@ -68,19 +69,20 @@
   }
 
   function openPortal() {
-    showScreen("BarberPro Barberos", "Conectando con " + state.url.replace(/^https:\/\//, "") + "…", { loading: true });
+    showScreen("BarberPro", "Conectando con " + state.url.replace(/^https:\/\//, "") + "…", { loading: true });
     return checkServer(state.url).then(function (result) {
       if (result === "ok") {
         var frame = $("portal");
-        var target = state.url + "/barbero?app=1";
+        // The chooser: the barber app (/barbero) or the owner panel (/admin), both inside this frame.
+        var target = state.url + "/app?app=1";
         if (frame.getAttribute("src") !== target) frame.setAttribute("src", target);
         showPortal();
         return;
       }
       if (result === "missing") {
         showScreen(
-          "Portal aún no disponible",
-          "Este sitio todavía no tiene el portal de barberos. Se activa cuando el dueño publica la nueva versión del sitio. Revisa la dirección o vuelve a intentarlo más tarde.",
+          "BarberPro aún no disponible",
+          "Esta dirección todavía no tiene la nueva versión de BarberPro. Revisa la dirección o vuelve a intentarlo más tarde.",
           {}
         );
         return;
@@ -221,7 +223,7 @@
       button.textContent = "Probar y guardar";
       if (result !== "ok") {
         error.textContent = result === "missing"
-          ? "Ese sitio todavía no tiene el portal de barberos (o no es un sitio BarberPro). Revisa la dirección."
+          ? "Esa dirección no es BarberPro (o todavía no tiene la nueva versión). Revisa la dirección."
           : "No pudimos conectar con esa dirección. Revisa tu internet y la dirección.";
         error.hidden = false;
         return;

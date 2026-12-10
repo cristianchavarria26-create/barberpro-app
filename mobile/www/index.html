@@ -4,17 +4,17 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="color-scheme" content="dark" />
-  <title>BarberPro Barberos</title>
+  <title>BarberPro</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <!-- The portal of the barbershop's site, shown full screen. -->
-  <iframe id="portal" title="Portal de barberos" hidden allow="camera; clipboard-write"></iframe>
+  <iframe id="portal" title="BarberPro" hidden allow="camera; clipboard-write"></iframe>
 
   <section id="screen" class="screen" aria-live="polite">
     <div class="card">
       <div class="logo" aria-hidden="true">✂</div>
-      <h1 id="screen-title">BarberPro Barberos</h1>
+      <h1 id="screen-title">BarberPro</h1>
       <p id="screen-text">Conectando con tu barbería…</p>
       <div class="spinner" id="spinner" aria-hidden="true"></div>
       <div class="actions" id="screen-actions" hidden>
@@ -29,7 +29,7 @@
       <h2 id="settings-title">Ajustes de la app</h2>
       <label class="label" for="server-url">Dirección del sitio de tu barbería</label>
       <input id="server-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://tubarberia.cl" />
-      <p class="hint">La app abre el portal de barberos de ese sitio (<code>/barbero</code>). Pídele la dirección al dueño del local.</p>
+      <p class="hint">La app abre BarberPro en esa dirección (<code>/app</code>): elige “Soy barbero” o “Soy dueño”.</p>
       <p id="settings-error" class="error" hidden></p>
       <div class="actions">
         <button type="button" id="save-url" class="btn primary">Probar y guardar</button>
@@ -47,7 +47,7 @@
       <div class="actions">
         <button type="button" id="close-settings" class="btn primary">Listo</button>
       </div>
-      <p class="hint version">BarberPro Barberos 1.0</p>
+      <p class="hint version">BarberPro 2.0</p>
     </div>
   </section>
 
