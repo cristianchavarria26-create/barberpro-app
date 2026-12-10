@@ -57,6 +57,12 @@ async function main() {
   const B = await signup("b");
   check("Sign-up creates two different shops with their own slug", A.shop.id !== B.shop.id && A.shop.slug !== B.shop.slug);
   check("New shops start on trial", A.shop.planStatus === "trial" && B.shop.planStatus === "trial");
+  check("Each new shop has its own 3-day trial", A.panel.billing?.status === "trial" && A.panel.billing.trialDaysLeft === 3 && B.panel.billing?.trialDaysLeft === 3);
+  if (A.panel.billing && !A.panel.billing.paymentsReady) {
+    // Server without MP_ACCESS_TOKEN: the pay button explains it and nothing else breaks.
+    const off = await admin(A, "billingCheckout", { plan: "mensual", payerEmail: A.email });
+    check("Without MP_ACCESS_TOKEN checkout answers 'Pagos aún no configurados'", off.status === 503 && String(off.data?.error).startsWith("Pagos aún no configurados"));
+  }
 
   // ——— Owner A changes things in A ———
   const serviceA = A.panel.services[0];
@@ -131,6 +137,8 @@ async function main() {
   check("Owner stats count only their own shop", statsA?.reservations === 2 && statsB?.reservations === 1, `${statsA?.reservations}/${statsB?.reservations}`);
 
   // ——— Suspension ———
+  // Suspended by hand (as from /super): manual_status keeps automatic billing from changing it back.
+  await db.query("update bp_subscriptions set manual_status = true where shop_id = $1", [B.shop.id]);
   await db.query("update bp_shops set plan_status = 'suspended' where id = $1", [B.shop.id]);
   check("Suspended shop refuses availability", (await get(`/api/availability?next=1&shop=${B.shop.slug}`)).status === 403);
   check("Suspended shop refuses bookings", (await post("/api/appointments", { shop: B.shop.slug, serviceId: serviceB2.id, barberId: "any", date: nextB?.date, time: nextB?.time, name: "X", phone: "+56955555555" })).status === 403);

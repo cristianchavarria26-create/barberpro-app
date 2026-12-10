@@ -195,7 +195,7 @@ export async function startCheckout(shopId: number, shopName: string, planInput:
   if (!created.id || !created.init_point) return fail("Mercado Pago no entregó el enlace de pago. Inténtalo de nuevo.", 502);
   await db
     .update(subscriptions)
-    .set({ mpPreapprovalId: created.id, mpStatus: created.status ?? "pending", mpPlan: plan.id, payerEmail, authorizedAt: null, cancelledAt: null, nextChargeAt: null, checkedAt: new Date(), updatedAt: new Date() })
+    .set({ mpPreapprovalId: created.id, mpStatus: created.status ?? "pending", mpPlan: plan.id, payerEmail, authorizedAt: null, cancelledAt: null, nextChargeAt: null, checkedAt: null, updatedAt: new Date() })
     .where(eq(subscriptions.shopId, shopId));
   // An unfinished earlier checkout is closed so it can never be paid by mistake.
   if (previous && previous !== created.id) await mp.cancelPreapproval(previous).catch(() => undefined);

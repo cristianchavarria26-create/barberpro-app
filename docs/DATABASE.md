@@ -33,7 +33,14 @@ La barbería de demostración se copió una sola vez desde las tablas antiguas c
 | `bp_images` | Fotos subidas y comprobantes (`private = true`, nunca públicos) | `shop_id` |
 | `bp_reviews` | Reseñas (pendiente/mostrada/oculta) | `shop_id` |
 | `bp_blocks` | Cierres del local (`barber_id` null) y días libres de cada barbero | `shop_id` |
+| `bp_subscriptions` | Cobro de cada barbería (una fila por barbería): `plan`, `manual_status` (estado fijado a mano / barbería exenta), `trial_ends_at`, `paid_until`, suscripción de Mercado Pago (`mp_preapproval_id`, `mp_status`, `mp_plan`, `payer_email`, `authorized_at`, `next_charge_at`, `cancelled_at`, `checked_at`) | `shop_id` (clave) |
+| `bp_payments` | Pagos de la suscripción: cobros de Mercado Pago (aprobados o rechazados, `mp_ref` único = id del cobro) y transferencias marcadas en `/super` (`source = 'manual'`), con monto, plan y `period_until` | `shop_id` |
 | `bp_login_codes` | Códigos de 6 dígitos (club, registro/recuperación de dueños y barberos); solo el hash, clave = propósito + barbería + hash del correo | `shop_id` |
+
+`bp_shops.plan_status` sigue siendo el estado que leen todas las páginas; `src/lib/billing.ts` lo mantiene al día con
+`bp_subscriptions` (las tablas existentes no se alteran: la base no permite `ALTER`, por eso el cobro vive en tablas
+nuevas). Al primer arranque, cada barbería sin fila recibe una: la demo `barrio-barber-club` exenta (`manual_status`)
+y las demás con prueba hasta registro + 3 días (al menos un día más desde ese momento).
 
 **Regla de oro del código:** el `shop_id` nunca viene del navegador. Las rutas públicas reciben el `slug` y buscan la
 barbería (si está suspendida responden 403); el panel la toma de la sesión del dueño; la app del barbero, de su
@@ -223,4 +230,37 @@ create table if not exists bp_client_notes (
   updated_at timestamptz not null default now(),
   primary key (barber_id, client_key)
   );
+create table if not exists bp_subscriptions (
+  shop_id integer primary key references bp_shops(id) on delete cascade,
+  plan varchar(20),
+  manual_status boolean not null default false,
+  trial_ends_at timestamptz,
+  paid_until timestamptz,
+  mp_preapproval_id varchar(64),
+  mp_status varchar(20),
+  mp_plan varchar(20),
+  payer_email varchar(160),
+  authorized_at timestamptz,
+  next_charge_at timestamptz,
+  cancelled_at timestamptz,
+  checked_at timestamptz,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+  );
+create unique index if not exists bp_subscriptions_preapproval_key on bp_subscriptions (mp_preapproval_id) where mp_preapproval_id is not null;
+create table if not exists bp_payments (
+  id serial primary key,
+  shop_id integer not null references bp_shops(id) on delete cascade,
+  source varchar(12) not null,
+  mp_ref varchar(64),
+  plan varchar(20),
+  amount integer not null default 0,
+  status varchar(20) not null,
+  paid_at timestamptz not null default now(),
+  period_until timestamptz,
+  note varchar(200) not null default '',
+  created_at timestamptz not null default now()
+  );
+create unique index if not exists bp_payments_mp_ref_key on bp_payments (mp_ref) where mp_ref is not null;
+create index if not exists bp_payments_shop_idx on bp_payments (shop_id, paid_at desc);
 ```

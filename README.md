@@ -3,8 +3,9 @@
 Una sola plataforma para muchas barberías. Cada dueño **crea su barbería** en `/admin`, obtiene su página pública en
 **`/<su-slug>`** (por ejemplo `/barrio-barber-club`) y la maneja desde su panel. Sus barberos entran a su propia app
 (`/barbero` o el APK). Cristian, como super-admin, ve todas las barberías en `/super` y marca cada una como activa,
-en prueba o suspendida. **No hay pagos dentro de la plataforma**: la suscripción se cobra por fuera (transferencia o
-link de pago) y el abono de cada reserva se transfiere directo al barbero o al local.
+en prueba o suspendida. Cada barbería nueva tiene **3 días de prueba gratis**; después paga su plan con tarjeta en
+**Mercado Pago** (suscripción con cobro automático) o por transferencia que Cristian marca en `/super`. El abono de cada
+reserva sigue transfiriéndose directo al barbero o al local.
 
 ## Direcciones
 
@@ -15,7 +16,8 @@ link de pago) y el abono de cada reserva se transfiere directo al barbero o al l
 | `/admin` | Dueños | Ingresar, **crear barbería** (nombre, barbería, correo + código de 6 dígitos, contraseña), olvidé mi contraseña. Panel general de su barbería y aviso si está suspendida. `/admin?crear=1` abre el registro. |
 | `/barbero` | Barberos | App del barbero (también dentro del APK). |
 | `/app` | APK | Primera pantalla de la app Android: "Soy barbero" / "Soy dueño". |
-| `/super` | Super-admin | Lista de barberías (dueño, barberos, reservas, última reserva) y su estado `active` / `trial` / `suspended`. |
+| `/admin` › **Plan y pago** | Dueños | Estado del plan, días de prueba o próximo cobro, planes Mensual / Semestral / Anual con "Elegir y pagar" (Mercado Pago) y "Cancelar suscripción". |
+| `/super` | Super-admin | Lista de barberías (dueño, barberos, reservas, última reserva), estado, plan, fin de prueba, pagado hasta, último pago y **MRR**; estado manual, extender prueba y "marcar pagado" (transferencias). |
 
 ## Qué ve cada uno
 
@@ -75,6 +77,57 @@ link de pago) y el abono de cada reserva se transfiere directo al barbero o al l
 - **SEO**: título, descripción e imagen para redes desde la configuración, datos estructurados
   (HairSalon) para Google, `sitemap.xml`, `robots.txt` e íconos.
 
+## Suscripciones y pagos (Mercado Pago)
+
+| Plan | Precio (CLP) | Cobro |
+| --- | --- | --- |
+| Mensual | $29.990 | cada mes |
+| Semestral | $89.990 | cada 6 meses |
+| Anual | $129.990 | cada 12 meses |
+
+- **Prueba**: al crear la barbería, `trial_ends_at` = registro + 3 días (estado `trial`). La barbería de demostración
+  (`/barrio-barber-club`) está exenta y siempre activa.
+- **Pagar**: en `/admin` › Plan y pago el dueño elige un plan y escribe el correo de su cuenta de Mercado Pago. El servidor
+  crea una **suscripción sin plan asociado** (`POST /preapproval`, `status: "pending"`, `auto_recurring` con
+  `frequency` 1, 6 o 12 y `frequency_type: "months"`, `currency_id: "CLP"`, `back_url` = `/admin?pago=mp`) y lo manda al
+  `init_point` de Mercado Pago, donde agrega su tarjeta. Mercado Pago cobra solo en cada período.
+- **Cómo se entera la plataforma**: (1) al volver del pago, el panel consulta el estado cada 10 s por hasta 3 minutos
+  (`GET /preapproval/{id}` y `GET /authorized_payments/search`); (2) el **webhook** `POST /api/mp/webhook` (solo llega en
+  producción: los previews de Vercel piden login); (3) cada vez que el dueño abre el panel (si pasaron 10 min); (4) el
+  **cron diario** `/api/billing/cron` (`vercel.json`, solo producción, requiere `CRON_SECRET`). Solo se confía en lo que
+  responde la API de Mercado Pago con nuestro token: el webhook solo dice "algo cambió".
+- **Estados** (`src/lib/billing-rules.ts`): `active` mientras `paid_until` esté en el futuro (cada cobro aprobado lo
+  extiende 1/6/12 meses desde el fin de la prueba o del período pagado; mientras Mercado Pago reintenta una renovación
+  se dan 3 días); `trial` hasta `trial_ends_at`; si no, `suspended` (página "no disponible", la API pública responde 403,
+  y `/admin` muestra el aviso con el botón para pagar). La revisión corre en cada visita (máx. una vez por minuto por
+  servidor), así que una prueba vencida se suspende sola sin esperar el cron.
+- **Cancelar**: el dueño cancela desde `/admin` (`PUT /preapproval/{id}` `status: "cancelled"`); no hay más cobros y la
+  barbería sigue activa hasta `paid_until`.
+- **`/super`**: "Automático (según pagos)" o un estado **manual** que no cambia solo; extender prueba N días; marcar pagado
+  (plan, monto, nota) para transferencias, que extiende `paid_until` y queda en `bp_payments`.
+
+### Configurar Mercado Pago (Cristian)
+
+1. Entrar a <https://www.mercadopago.cl/developers/panel/app> con la cuenta de Mercado Pago que recibirá el dinero y
+   **crear una aplicación** (producto: Suscripciones / pagos online).
+2. En la aplicación › **Credenciales de producción** copiar el **Access Token** (`APP_USR-…`). Para probar primero, usar
+   las **credenciales de prueba** y **cuentas de prueba** (vendedor y comprador de prueba; con credenciales de prueba el
+   pagador también debe ser un usuario de prueba) y las tarjetas de prueba de la documentación.
+3. En Vercel › proyecto **barberpro-app** › Settings › Environment Variables agregar (solo servidor, nunca `NEXT_PUBLIC_`):
+   - `MP_ACCESS_TOKEN` = el Access Token.
+   - `MP_WEBHOOK_SECRET` = la clave secreta de Webhooks (paso 4), opcional pero recomendada.
+   - `CRON_SECRET` = un texto largo al azar (para el cron diario).
+   - `SITE_URL` (opcional) = el dominio público, para que `back_url` use ese dominio.
+   Luego volver a desplegar.
+4. En la aplicación › **Webhooks › Configurar notificaciones**: URL de producción
+   `https://<dominio-de-producción>/api/mp/webhook` (hoy `https://barberpro-app-omega.vercel.app/api/mp/webhook`, cuando
+   esta versión esté en producción), eventos **Planes y suscripciones** (`subscription_preapproval`,
+   `subscription_authorized_payment`) y **Pagos** (`payment`). Guardar y copiar la **clave secreta** a `MP_WEBHOOK_SECRET`.
+5. Sin `MP_ACCESS_TOKEN` el botón dice **"Pagos aún no configurados"** y todo lo demás funciona (transferencias en `/super`).
+
+Pruebas: `node scripts/billing-unit-test.mjs` (reglas, precios, firma) y `scripts/billing-test.mjs` (integración con un
+Mercado Pago simulado; instrucciones en el archivo).
+
 ## Variables de entorno
 
 | Variable | Obligatoria | Para qué |
@@ -85,6 +138,11 @@ link de pago) y el abono de cada reserva se transfiere directo al barbero o al l
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:...`) | No | Notificaciones push con el panel cerrado. Genéralas con `npx web-push generate-vapid-keys`. |
 | `SITE_URL` | No | Dominio propio para enlaces canónicos (si no, se usa el dominio de la visita). |
 | `BARBER_SESSION_SECRET` | No | Clave para firmar las sesiones del portal de barberos. Si no está, se deriva de `DATABASE_URL` (cambiarla cierra todas las sesiones). |
+| `MP_ACCESS_TOKEN` | Para cobrar | Access Token de Mercado Pago (solo servidor). Sin él: "Pagos aún no configurados". |
+| `MP_WEBHOOK_SECRET` | No (recomendada) | Clave secreta de Webhooks de Mercado Pago: valida el header `x-signature` de `/api/mp/webhook`. |
+| `CRON_SECRET` | No | Activa el cron diario `/api/billing/cron` (Vercel lo envía como `Authorization: Bearer`). |
+| `BILLING_CHECK_MS` | No | Cada cuánto (ms) se revisan pruebas vencidas en cada servidor (por defecto 60000; 0 en las pruebas). |
+| `MP_API_BASE` | No | Solo para pruebas: apunta a un Mercado Pago simulado. No usar en producción. |
 | `FCM_SERVICE_ACCOUNT` | No | JSON de la cuenta de servicio de Firebase, en una línea, para push nativo en la app (opcional; sin esto la app revisa sola). |
 
 El aviso por WhatsApp con CallMeBot se configura desde el panel (pestaña **Avisos**), no con variables.
@@ -123,7 +181,11 @@ cada minuto con la app abierta, ~15 min en segundo plano) y "Soy dueño" al pane
   `POST /api/admin/upload`.
 - Barberos: `POST /api/barbero` (`signupStart/Finish`, `login`, `resetStart/Finish`, `state`, `saveDeposit`, `clients`,
   `saveClientNote`, …), `GET /api/barbero/poll?after=<id>` con `Authorization: Bearer <token>`.
-- Super-admin: `POST /api/super` (`list`, `setPlan` con `shopId` y `status`).
+- Dueños, pagos: `POST /api/admin` `billingCheckout` (`plan`, `payerEmail` → `url` de Mercado Pago), `billingRefresh`,
+  `billingCancel`.
+- Mercado Pago: `POST /api/mp/webhook` (firma `x-signature` si hay `MP_WEBHOOK_SECRET`), `GET /api/billing/cron` (cron).
+- Super-admin: `POST /api/super` (`list`; `setPlan` con `shopId` y `status` = `active`/`trial`/`suspended` (manual) o
+  `auto`; `extendTrial` con `days`; `markPaid` con `plan`, `amount` opcional y `note`).
 
 ## Asesor de cortes con IA
 
