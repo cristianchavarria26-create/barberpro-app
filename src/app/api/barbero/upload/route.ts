@@ -15,11 +15,12 @@ export async function POST(request: Request) {
   try {
     if (!cookieRequestAllowed(request)) return reply(request, { error: "Solicitud no válida." }, 403);
     if (bodyTooLarge(request)) return reply(request, { error: "La foto pesa más de 5 MB. Elige una más liviana." }, 413);
-    if (!(await barberFromToken(tokenFromRequest(request)))) return reply(request, { error: "Tu sesión terminó. Ingresa de nuevo." }, 401);
+    const barber = await barberFromToken(tokenFromRequest(request));
+    if (!barber) return reply(request, { error: "Tu sesión terminó. Ingresa de nuevo." }, 401);
     const form = await request.formData().catch(() => null);
     const image = await readImage(form?.get("file"));
     if (!image.ok) return reply(request, { error: image.error }, image.status);
-    const [stored] = await db.insert(images).values({ mimeType: image.mimeType, data: image.bytes }).returning({ id: images.id });
+    const [stored] = await db.insert(images).values({ shopId: barber.shopId, mimeType: image.mimeType, data: image.bytes }).returning({ id: images.id });
     return reply(request, { url: `/api/images/${stored.id}` }, 201);
   } catch (error) {
     console.error("Barber upload error:", error);

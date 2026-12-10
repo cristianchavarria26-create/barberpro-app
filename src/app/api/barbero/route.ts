@@ -2,23 +2,21 @@ import { accountFor, barberCookie, barberFromToken, BARBER_SESSION_DAYS, checkBa
 import { clientIp, cookieRequestAllowed, preflight, reply } from "@/lib/barber-http";
 import * as portal from "@/lib/barber-portal";
 import { ipAllowed, normalizeEmail, validEmail } from "@/lib/club";
-import { getSettings, getSiteData } from "@/lib/data";
+import { brandOf, getSiteData } from "@/lib/data";
 import { registerDevice } from "@/lib/fcm";
 import { mailReady, sendBarberCode } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
 
-const brandOf = (texts: { brandName: string; brandTagline: string }) => `${texts.brandName.replace(/\.$/, "")} ${texts.brandTagline}`.trim();
-
 const NOT_IN_TEAM = "Pide al dueño que agregue tu correo en el equipo.";
 const NO_MAIL = "El sitio todavía no puede enviar correos. Pídele al dueño que configure el correo del sitio.";
 
-async function sendCode(request: Request, email: string, name: string, purpose: CodePurpose) {
-  const created = await createBarberCode(email, purpose);
+async function sendCode(request: Request, barber: BarberRow, email: string, name: string, purpose: CodePurpose) {
+  const created = await createBarberCode(barber, email, purpose);
   if (!created.ok) return reply(request, { ok: false, error: created.error }, created.status);
-  const site = await getSiteData();
-  if (!(await sendBarberCode(email, created.code, brandOf(site.texts), name, purpose))) {
-    await voidBarberCodes(email, purpose);
+  const site = await getSiteData(barber.shopId);
+  if (!(await sendBarberCode(email, created.code, site ? brandOf(site.texts) : "BarberPro", name, purpose))) {
+    await voidBarberCodes(barber, email, purpose);
     return reply(request, { ok: false, error: "No pudimos enviar el código. Inténtalo de nuevo en un momento." }, 503);
   }
   return reply(request, { ok: true, sent: true });
@@ -36,12 +34,7 @@ export function OPTIONS(request: Request) {
 
 /** "Is there a barber portal here?" — used by the Android app to check the server address it was given. */
 export async function GET(request: Request) {
-  try {
-    const site = await getSiteData();
-    return reply(request, { ok: true, portal: "barberpro-barberos", version: 2, auth: "password", brand: brandOf(site.texts) });
-  } catch {
-    return reply(request, { ok: true, portal: "barberpro-barberos", version: 2, auth: "password", brand: "" });
-  }
+  return reply(request, { ok: true, portal: "barberpro-barberos", version: 3, auth: "password", platform: "barberpro", brand: "BarberPro" });
 }
 
 export async function POST(request: Request) {
@@ -67,12 +60,12 @@ export async function POST(request: Request) {
 
       if (body.action === "signupStart") {
         if (!mailReady()) return reply(request, { ok: false, error: NO_MAIL }, 503);
-        return sendCode(request, email, barber.name || name, "signup");
+        return sendCode(request, barber, email, barber.name || name, "signup");
       }
-      const checked = await checkBarberCode(email, String(body.code ?? "").replace(/\D/g, ""), "signup");
+      const checked = await checkBarberCode(barber, email, String(body.code ?? "").replace(/\D/g, ""), "signup");
       if (!checked.ok) return reply(request, { ok: false, error: checked.error }, 400);
       const account = await setPassword(barber, body.password as string);
-      if (name !== barber.name) await portal.renameBarber(barber.id, name);
+      if (name !== barber.name) await portal.renameBarber(barber, name);
       return signedIn(request, { ...barber, name }, account, body.app === true);
     }
 
@@ -94,7 +87,7 @@ export async function POST(request: Request) {
       const barber = await findBarberByEmail(email);
       // The same answer whether or not there is an account, so this form cannot be used to find one.
       if (!barber || !(await accountFor(barber))) return reply(request, { ok: true, sent: true });
-      return sendCode(request, email, barber.name, "reset");
+      return sendCode(request, barber, email, barber.name, "reset");
     }
 
     if (body.action === "resetFinish") {
@@ -105,7 +98,7 @@ export async function POST(request: Request) {
       if (typeof body.confirm === "string" && body.confirm !== body.password) return reply(request, { ok: false, error: "Las contraseñas no coinciden." }, 400);
       const barber = await findBarberByEmail(email);
       const account = barber ? await accountFor(barber) : null;
-      const checked = barber && account ? await checkBarberCode(email, String(body.code ?? "").replace(/\D/g, ""), "reset") : { ok: false as const, error: "El código venció o ya se usó. Pide uno nuevo." };
+      const checked = barber && account ? await checkBarberCode(barber, email, String(body.code ?? "").replace(/\D/g, ""), "reset") : { ok: false as const, error: "El código venció o ya se usó. Pide uno nuevo." };
       if (!checked.ok || !barber) return reply(request, { ok: false, error: checked.ok ? "No pudimos cambiar tu contraseña." : checked.error }, 400);
       const next = await setPassword(barber, body.password as string);
       return signedIn(request, barber, next, body.app === true);
@@ -127,7 +120,15 @@ export async function POST(request: Request) {
       case "saveProfile":
         return done(await portal.saveProfile(barber, input));
       case "saveSchedule":
-        return done(await portal.saveSchedule(barber.id, body.schedule ?? null));
+        return done(await portal.saveSchedule(barber, body.schedule ?? null));
+      case "saveDeposit":
+        return done(await portal.saveDeposit(barber, input));
+      case "clients":
+        return reply(request, { ok: true, clients: await portal.clientsOf(barber) });
+      case "saveClientNote": {
+        const result = await portal.saveClientNote(barber, body.key, body.notes);
+        return reply(request, result, result.ok ? 200 : 400);
+      }
       case "addTimeOff":
         return done(await portal.addTimeOff(barber, input));
       case "deleteTimeOff":
@@ -142,7 +143,7 @@ export async function POST(request: Request) {
         return signedIn(request, barber, await setPassword(barber, body.password as string), body.app === true);
       }
       case "registerDevice": {
-        const saved = await registerDevice(barber.id, String(body.token ?? ""), String(body.platform ?? "android"), (await getSettings()).clubConfig);
+        const saved = await registerDevice(barber.shopId, barber.id, String(body.token ?? ""), String(body.platform ?? "android"));
         return saved ? reply(request, { ok: true }) : reply(request, { ok: false, error: "Ese dispositivo no es válido." }, 400);
       }
       default:

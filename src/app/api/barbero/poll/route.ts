@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const afterParam = params.get("after");
     const after = afterParam && /^\d{1,10}$/.test(afterParam) ? Number(afterParam) : null;
-    return reply(request, { ok: true, ...(await newBookingsFor(barber.id, params.get("since"), after)) });
+    return reply(request, { ok: true, ...(await newBookingsFor(barber, params.get("since"), after)) });
   } catch (error) {
     console.error("Barber poll error:", error);
     return reply(request, { ok: false, error: "No pudimos revisar las reservas." }, 503);
