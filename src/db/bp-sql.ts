@@ -184,7 +184,40 @@ export const BP_SCHEMA: string[] = [
     updated_at timestamptz not null default now(),
     primary key (barber_id, client_key)
   )`,
+  `create table if not exists bp_subscriptions (
+    shop_id integer primary key references bp_shops(id) on delete cascade,
+    plan varchar(20),
+    manual_status boolean not null default false,
+    trial_ends_at timestamptz,
+    paid_until timestamptz,
+    mp_preapproval_id varchar(64),
+    mp_status varchar(20),
+    mp_plan varchar(20),
+    payer_email varchar(160),
+    authorized_at timestamptz,
+    next_charge_at timestamptz,
+    cancelled_at timestamptz,
+    checked_at timestamptz,
+    updated_at timestamptz not null default now(),
+    created_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists bp_subscriptions_preapproval_key on bp_subscriptions (mp_preapproval_id) where mp_preapproval_id is not null`,
+  `create table if not exists bp_payments (
+    id serial primary key,
+    shop_id integer not null references bp_shops(id) on delete cascade,
+    source varchar(12) not null,
+    mp_ref varchar(64),
+    plan varchar(20),
+    amount integer not null default 0,
+    status varchar(20) not null,
+    paid_at timestamptz not null default now(),
+    period_until timestamptz,
+    note varchar(200) not null default '',
+    created_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists bp_payments_mp_ref_key on bp_payments (mp_ref) where mp_ref is not null`,
+  `create index if not exists bp_payments_shop_idx on bp_payments (shop_id, paid_at desc)`,
 ];
 
 /** Tables the platform needs; when all exist the start-up check does nothing more. */
-export const BP_TABLES = ["bp_owners", "bp_owner_sessions", "bp_shops", "bp_services", "bp_barbers", "bp_barber_accounts", "bp_club_members", "bp_appointments", "bp_images", "bp_reviews", "bp_blocks", "bp_login_codes", "bp_club_sessions", "bp_client_notes"];
+export const BP_TABLES = ["bp_owners", "bp_owner_sessions", "bp_shops", "bp_services", "bp_barbers", "bp_barber_accounts", "bp_club_members", "bp_appointments", "bp_images", "bp_reviews", "bp_blocks", "bp_login_codes", "bp_club_sessions", "bp_client_notes", "bp_subscriptions", "bp_payments"];

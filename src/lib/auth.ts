@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { barbers, ownerSessions, owners, services, shops } from "@/db/schema";
+import { barbers, ownerSessions, owners, services, shops, subscriptions } from "@/db/schema";
+import { billingTick, newShopBilling } from "@/lib/billing";
 import { DEFAULT_PHOTOS, DEFAULT_SCHEDULE } from "@/lib/booking";
 import { checkCode, createCode, voidCodes } from "@/lib/codes";
 import { hashPassword, LOCK_MS, MAX_FAILS, newVersion, passwordProblem, safeEqual, verifyPassword, wasteTime } from "@/lib/passwords";
@@ -36,6 +37,7 @@ async function createSession(owner: { id: number; pv: string }) {
 export async function getOwner(token: unknown): Promise<Owner | null> {
   if (typeof token !== "string" || !TOKEN.test(token)) return null;
   await ensureSchema();
+  await billingTick();
   const [row] = await db
     .select({ id: owners.id, email: owners.email, name: owners.name, isSuperAdmin: owners.isSuperAdmin, pv: owners.pv, sessionPv: ownerSessions.pv, shop: shops })
     .from(ownerSessions)
@@ -162,6 +164,8 @@ export async function signupFinish(input: SignupInput & { code: unknown }): Prom
       { shopId: shop.id, name: "Corte + barba", description: "Corte y perfilado de barba.", duration: 60, price: 18000 },
       { shopId: shop.id, name: "Barba", description: "Perfilado y cuidado de barba.", duration: 30, price: 8000 },
     ]);
+    // 3-day free trial; after that the shop is suspended until a plan is paid (lib/billing).
+    await tx.insert(subscriptions).values(newShopBilling(shop.id));
     return { owner, slug: shop.slug };
   });
   if (!created) return fail('Ya existe una cuenta con ese correo. Ingresa o usa "Olvidé mi contraseña".', 409);

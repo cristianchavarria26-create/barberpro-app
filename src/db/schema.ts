@@ -49,7 +49,7 @@ export const shops = pgTable("bp_shops", {
   slug: varchar("slug", { length: 60 }).notNull().unique("bp_shops_slug_key"),
   name: varchar("name", { length: 100 }).notNull(),
   ownerId: integer("owner_id").references(() => owners.id, { onDelete: "set null" }),
-  // "active", "trial" or "suspended". Set only by a super-admin; billing happens outside the app.
+  // "active", "trial" or "suspended". Kept in line with bp_subscriptions by lib/billing (or set by hand in /super).
   planStatus: varchar("plan_status", { length: 20 }).notNull().default("trial"),
   address: varchar("address", { length: 160 }).notNull().default(""),
   commune: varchar("commune", { length: 80 }).notNull().default(""),
@@ -258,4 +258,56 @@ export const clientNotes = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [primaryKey({ columns: [table.barberId, table.clientKey] })],
+);
+
+/**
+ * Billing state of each shop (one row per shop). bp_shops.plan_status stays the status every page reads;
+ * lib/billing keeps it in line with this row: trial end, paid period and the Mercado Pago subscription.
+ */
+export const subscriptions = pgTable(
+  "bp_subscriptions",
+  {
+    shopId: integer("shop_id").primaryKey().references(() => shops.id, { onDelete: "cascade" }),
+    // Plan being paid: mensual / semestral / anual (null while on trial).
+    plan: varchar("plan", { length: 20 }),
+    // Status set by hand by the super-admin (and the exempt demo shop): automatic billing leaves it alone.
+    manualStatus: boolean("manual_status").notNull().default(false),
+    trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+    paidUntil: timestamp("paid_until", { withTimezone: true }),
+    mpPreapprovalId: varchar("mp_preapproval_id", { length: 64 }),
+    // Mercado Pago preapproval status: pending, authorized, paused, cancelled.
+    mpStatus: varchar("mp_status", { length: 20 }),
+    mpPlan: varchar("mp_plan", { length: 20 }),
+    payerEmail: varchar("payer_email", { length: 160 }),
+    authorizedAt: timestamp("authorized_at", { withTimezone: true }),
+    nextChargeAt: timestamp("next_charge_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("bp_subscriptions_preapproval_key").on(table.mpPreapprovalId).where(sql`${table.mpPreapprovalId} is not null`)],
+);
+
+/** Every subscription payment: Mercado Pago charges (approved or rejected) and transfers marked by hand. */
+export const payments = pgTable(
+  "bp_payments",
+  {
+    id: serial("id").primaryKey(),
+    shopId: integer("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
+    source: varchar("source", { length: 12 }).notNull(), // "mercadopago" | "manual"
+    // Mercado Pago authorized-payment (invoice) id, so a charge is counted once.
+    mpRef: varchar("mp_ref", { length: 64 }),
+    plan: varchar("plan", { length: 20 }),
+    amount: integer("amount").notNull().default(0),
+    status: varchar("status", { length: 20 }).notNull(), // approved | rejected | pending
+    paidAt: timestamp("paid_at", { withTimezone: true }).defaultNow().notNull(),
+    periodUntil: timestamp("period_until", { withTimezone: true }),
+    note: varchar("note", { length: 200 }).notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("bp_payments_mp_ref_key").on(table.mpRef).where(sql`${table.mpRef} is not null`),
+    index("bp_payments_shop_idx").on(table.shopId, table.paidAt),
+  ],
 );

@@ -14,6 +14,7 @@ import { resolveClubConfig } from "@/lib/club-config";
 import { resolveSiteConfig } from "@/lib/site-config";
 import { monthStats, shopOverview } from "@/lib/stats";
 import { barbersWithAccount } from "@/lib/barber-auth";
+import * as billing from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -60,12 +61,14 @@ async function panelData(owner: auth.Owner) {
   ]);
   if (!settings) return { state: "noshop", email: owner.email, isSuperAdmin: owner.isSuperAdmin };
   const extra = resolveSiteConfig(settings.clubConfig);
-  const [latestId, withAccount] = await Promise.all([club.latestAppointmentId(shopId), barbersWithAccount(shopId, barberRows)]);
+  const [latestId, withAccount, plan] = await Promise.all([club.latestAppointmentId(shopId), barbersWithAccount(shopId, barberRows), billing.billingInfo(shopId)]);
   return {
     state: "ready",
     email: owner.email,
     isSuperAdmin: owner.isSuperAdmin,
-    shop: owner.shop,
+    // The status is read again with the billing data, in case a check just changed it.
+    shop: { ...owner.shop, planStatus: plan.status },
+    billing: plan,
     // Device subscriptions stay on the server; the panel only needs to know how many there are.
     settings: { ...settings, clubConfig: resolveClubConfig(settings.clubConfig), siteConfig: { ...extra, push: [] } },
     pushDevices: extra.push.length,
@@ -80,6 +83,22 @@ async function panelData(owner: auth.Owner) {
     today,
     notify: { email: mailReady(), sms: smsReady() },
   };
+}
+
+/** Mercado Pago's back_url and links: SITE_URL when set, otherwise the address the owner is using. */
+function appUrl(request: Request) {
+  const site = process.env.SITE_URL?.trim().replace(/\/+$/, "");
+  if (site && /^https?:\/\//.test(site)) return site;
+  const url = new URL(request.url);
+  const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host;
+  return `${proto}://${host}`;
+}
+
+/** Re-reads the owner's Mercado Pago subscription when it was not checked recently. Never blocks the panel on an error. */
+async function refreshBilling(shopId: number | null, minAgeMs: number) {
+  if (!shopId) return;
+  await billing.syncSubscription(shopId, minAgeMs).catch((error) => console.error("Billing refresh failed:", error instanceof Error ? error.message : error));
 }
 
 const NO_MAIL = "BarberPro todavía no puede enviar correos (falta configurar el correo del servidor). Avísale a soporte.";
@@ -150,7 +169,10 @@ export async function POST(request: Request) {
 
     const owner = await auth.getOwner(body.token);
     if (body.action === "state") {
-      if (owner) return json({ ok: true, ...(await panelData(owner)) });
+      if (owner) {
+        await refreshBilling(owner.shopId, 10 * 60_000);
+        return json({ ok: true, ...(await panelData(owner)) });
+      }
       return json({ ok: true, state: "login" });
     }
 
@@ -168,6 +190,19 @@ export async function POST(request: Request) {
     if (!shopId) return json({ ok: false, error: "Tu cuenta no tiene una barbería." }, 403);
 
     switch (body.action) {
+      case "billingCheckout": {
+        const result = await billing.startCheckout(shopId, owner.shop?.name ?? "", body.plan, body.payerEmail, appUrl(request));
+        return result.ok ? json(result) : json(result, result.status ?? 400);
+      }
+      case "billingCancel": {
+        const result = await billing.cancelSubscription(shopId);
+        return result.ok ? json(result) : json(result, result.status ?? 400);
+      }
+      case "billingRefresh": {
+        // Polled after returning from Mercado Pago (previews never receive webhooks): at most every 10 s.
+        await refreshBilling(shopId, 10_000);
+        return json({ ok: true, billing: await billing.billingInfo(shopId) });
+      }
       case "stats": {
         const stats = await monthStats(shopId, body.month);
         return stats ? json({ ok: true, ...stats }) : json({ ok: false, error: "Ese mes no es válido." }, 400);

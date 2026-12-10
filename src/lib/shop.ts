@@ -2,6 +2,7 @@ import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { shops } from "@/db/schema";
+import { billingTick } from "@/lib/billing";
 import { ensureSchema } from "@/lib/schema-sync";
 
 // Barbershops on the platform. A shop is found by its slug (/<slug>) for public pages and public API
@@ -42,12 +43,14 @@ export const refOf = (shop: ShopRow): ShopRef => ({ id: shop.id, slug: shop.slug
 export async function shopBySlug(slug: unknown): Promise<ShopRow | null> {
   if (typeof slug !== "string" || !SLUG.test(slug)) return null;
   await ensureSchema();
+  await billingTick();
   const [row] = await db.select().from(shops).where(eq(shops.slug, slug)).limit(1);
   return row ?? null;
 }
 
 export async function shopById(id: number): Promise<ShopRow | null> {
   await ensureSchema();
+  await billingTick();
   const [row] = await db.select().from(shops).where(eq(shops.id, id)).limit(1);
   return row ?? null;
 }
