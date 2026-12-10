@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <title>BarberPro</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- The portal of the barbershop's site, shown full screen. -->
+  <iframe id="portal" title="BarberPro" hidden allow="camera; clipboard-write"></iframe>
+
+  <section id="screen" class="screen" aria-live="polite">
+    <div class="card">
+      <div class="logo" aria-hidden="true">✂</div>
+      <h1 id="screen-title">BarberPro</h1>
+      <p id="screen-text">Conectando con tu barbería…</p>
+      <div class="spinner" id="spinner" aria-hidden="true"></div>
+      <div class="actions" id="screen-actions" hidden>
+        <button type="button" id="retry" class="btn primary">Reintentar</button>
+        <button type="button" id="open-settings" class="btn">Cambiar dirección</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="settings" class="sheet" hidden aria-labelledby="settings-title" role="dialog" aria-modal="true">
+    <div class="card">
+      <h2 id="settings-title">Ajustes de la app</h2>
+      <label class="label" for="server-url">Dirección del sitio de tu barbería</label>
+      <input id="server-url" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://tubarberia.cl" />
+      <p class="hint">La app abre BarberPro en esa dirección (<code>/app</code>): elige “Soy barbero” o “Soy dueño”.</p>
+      <p id="settings-error" class="error" hidden></p>
+      <div class="actions">
+        <button type="button" id="save-url" class="btn primary">Probar y guardar</button>
+        <button type="button" id="reset-url" class="btn">Usar la dirección original</button>
+      </div>
+      <hr />
+      <h3>Avisos de reservas nuevas</h3>
+      <p class="hint" id="notify-status">Revisando permisos…</p>
+      <div class="actions">
+        <button type="button" id="enable-notify" class="btn">Activar avisos</button>
+        <button type="button" id="test-notify" class="btn">Probar un aviso</button>
+      </div>
+      <p class="hint">Con la app abierta revisamos cada minuto. Cerrada, Android la deja revisar más o menos cada 15 minutos (algunos teléfonos lo atrasan para ahorrar batería; si pasa, quita la optimización de batería para esta app).</p>
+      <hr />
+      <div class="actions">
+        <button type="button" id="close-settings" class="btn primary">Listo</button>
+      </div>
+      <p class="hint version">BarberPro 2.0</p>
+    </div>
+  </section>
+
+  <script src="config.js"></script>
+  <script src="notify-format.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

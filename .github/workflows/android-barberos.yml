@@ -1,0 +1,67 @@
+name: Android · BarberPro Barberos (APK)
+
+on:
+  push:
+    branches: [pro-v2]
+  workflow_dispatch:
+
+concurrency:
+  group: android-barberos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    name: Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # GitHub's Ubuntu runners come with the Android SDK; Gradle downloads any missing platform itself.
+      - name: Android SDK licenses
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKM=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKM" --licenses > /dev/null || true
+
+      - name: ImageMagick (app icons)
+        run: command -v convert || (sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick)
+
+      - name: Install
+        run: npm ci --no-audit --no-fund
+
+      - name: Create Android project
+        run: |
+          npm run config
+          npx cap add android
+          bash scripts/prepare-android.sh
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/BarberPro-Barberos-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BarberPro-Barberos-APK
+          path: mobile/dist/BarberPro-Barberos-debug.apk
+          if-no-files-found: error
+          retention-days: 30

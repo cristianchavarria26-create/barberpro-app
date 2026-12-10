@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { fetchAdminState, signIn, type Panel } from "./api";
-import AuthForm from "./auth-form";
+import Link from "next/link";
+import { fetchAdminState, requestCode, setToken, signIn, type Panel } from "./api";
+import AuthForm, { type AuthMode, type AuthSubmit } from "./auth-form";
 import Dashboard, { type AdminData } from "./dashboard";
 
 type View = { state: "loading" | "error" } | Panel<AdminData>;
 
 const EXPIRED = "Tu sesión terminó. Ingresa de nuevo para seguir.";
 
-export default function AdminApp() {
+export default function AdminApp({ brand = "", startWith = "login" }: { brand?: string; startWith?: AuthMode }) {
   const [view, setView] = useState<View>({ state: "loading" });
   const [notice, setNotice] = useState("");
 
@@ -28,24 +29,44 @@ export default function AdminApp() {
     void load();
   }, [load]);
 
-  /** Returns the message to show when signing in fails, or null once the panel is open. */
-  async function submit(mode: "setup" | "login", email: string, password: string) {
-    const result = await signIn<AdminData>(mode, email, password);
+  /** One step of signing in, signing up or resetting the password. */
+  async function submit(input: AuthSubmit): Promise<{ error?: string; codeSent?: boolean } | null> {
+    if (input.mode !== "login" && input.step === "form") {
+      const sent = input.mode === "signup"
+        ? await requestCode("signupStart", { name: input.name, shopName: input.shopName, email: input.email, password: input.password, confirm: input.confirm })
+        : await requestCode("resetStart", { email: input.email });
+      return sent.ok ? { codeSent: true } : { error: sent.error };
+    }
+    const result = input.mode === "login"
+      ? await signIn<AdminData>("login", { email: input.email, password: input.password })
+      : input.mode === "signup"
+        ? await signIn<AdminData>("signupFinish", { name: input.name, shopName: input.shopName, email: input.email, password: input.password, confirm: input.confirm, code: input.code })
+        : await signIn<AdminData>("resetFinish", { email: input.email, password: input.password, confirm: input.confirm, code: input.code });
     if (result.ok) {
       setNotice("");
       setView(result.panel);
       return null;
     }
-    // If the account was created in the meantime, this switches the form to "sign in".
-    if (mode === "setup") void load();
-    return result.error;
+    return { error: result.error };
   }
 
   if (view.state === "ready") {
     return <Dashboard data={view.data} onReload={load} onExpired={() => { setNotice(EXPIRED); setView({ state: "login" }); }} />;
   }
-  if (view.state === "setup" || view.state === "login") {
-    return <AuthForm mode={view.state} notice={notice} onSubmit={submit} />;
+  if (view.state === "noshop") {
+    return (
+      <main className="auth-page">
+        <div className="auth-card">
+          <h1>Tu cuenta no tiene barbería</h1>
+          <p>Ingresaste como {view.email}.</p>
+          {view.isSuperAdmin && <p><Link href="/super">Ir a la administración de BarberPro</Link></p>}
+          <button type="button" className="admin-btn" onClick={() => { setToken(""); setView({ state: "login" }); }}>Salir</button>
+        </div>
+      </main>
+    );
+  }
+  if (view.state === "login") {
+    return <AuthForm initial={startWith} notice={notice} brand={brand} onSubmit={submit} />;
   }
 
   return (

@@ -1,11 +1,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { after } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers, images } from "@/db/schema";
-import { getSiteData } from "@/lib/data";
+import { brandOf, getSiteData } from "@/lib/data";
 import { bodyTooLarge, readImage } from "@/lib/image-type";
 import { notifyBarber } from "@/lib/notify";
+import { publicShop } from "@/lib/public-shop";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,10 @@ export async function POST(request: Request) {
       return json({ error: "No pudimos identificar tu reserva." }, 400);
     }
 
-    const [appointment] = await db.select().from(appointments).where(eq(appointments.id, id));
+    const found = await publicShop(form?.get("shop"));
+    if (!found.ok) return found.response;
+    const shopId = found.shop.id;
+    const [appointment] = await db.select().from(appointments).where(and(eq(appointments.id, id), eq(appointments.shopId, shopId)));
     // Same answer for an unknown reservation and a wrong token, so reservation numbers cannot be probed.
     const expected = Buffer.from(appointment?.receiptTokenHash ?? "", "hex");
     const actual = createHash("sha256").update(token).digest();
@@ -37,19 +41,20 @@ export async function POST(request: Request) {
 
     // Receipts are private: they are never served from the public image address, only inside the admin panel.
     await db.transaction(async (tx) => {
-      const [stored] = await tx.insert(images).values({ mimeType: image.mimeType, data: image.bytes, private: true }).returning({ id: images.id });
-      await tx.update(appointments).set({ receiptImageId: stored.id }).where(eq(appointments.id, id));
+      const [stored] = await tx.insert(images).values({ shopId, mimeType: image.mimeType, data: image.bytes, private: true }).returning({ id: images.id });
+      await tx.update(appointments).set({ receiptImageId: stored.id }).where(and(eq(appointments.id, id), eq(appointments.shopId, shopId)));
       // Sending a new screenshot replaces the previous one, so each reservation keeps a single image.
-      if (appointment.receiptImageId) await tx.delete(images).where(eq(images.id, appointment.receiptImageId));
+      if (appointment.receiptImageId) await tx.delete(images).where(and(eq(images.id, appointment.receiptImageId), eq(images.shopId, shopId)));
     });
 
     // The barber gets the reservation and the screenshot by email, after the customer already has their answer.
     after(async () => {
       try {
         const [site, [barber]] = await Promise.all([
-          getSiteData(),
-          db.select({ email: barbers.email }).from(barbers).where(eq(barbers.id, appointment.barberId)),
+          getSiteData(shopId),
+          db.select({ email: barbers.email }).from(barbers).where(and(eq(barbers.id, appointment.barberId), eq(barbers.shopId, shopId))),
         ]);
+        if (!site) return;
         const notice = await notifyBarber(
           barber?.email ?? "",
           {
@@ -66,7 +71,7 @@ export async function POST(request: Request) {
             instructions: "",
           },
           {
-            brand: `${site.texts.brandName.replace(/\.$/, "")} ${site.texts.brandTagline}`.trim(),
+            brand: brandOf(site.texts),
             address: `${site.settings.address}, ${site.settings.commune}, ${site.settings.city}`,
             phone: site.settings.phone,
           },

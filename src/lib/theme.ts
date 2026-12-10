@@ -40,6 +40,21 @@ export type Theme = {
 
 export const DEFAULT_THEME: Theme = { accent: "#cfa16b", dark: "#181915", light: "#f3f1ea", titleFont: "barlow", bodyFont: "dm", corners: "square", logo: "", logoText: true };
 
+export type Palette = { id: string; name: string; description: string; accent: string; dark: string; light: string };
+
+/**
+ * One-tap colour sets for the appearance editor. Every one was checked against the colours the
+ * stylesheet derives from it (small text at 4.5:1 or better, large titles and icons at 3:1 or better,
+ * on both the light and the dark sections), so picking one never leaves text hard to read.
+ */
+export const PALETTES: Palette[] = [
+  { id: "clasico", name: "Clásico dorado", description: "Negro carbón, dorado y marfil. El look de barbería tradicional.", accent: DEFAULT_THEME.accent, dark: DEFAULT_THEME.dark, light: DEFAULT_THEME.light },
+  { id: "barber-pole", name: "Barber pole", description: "Azul marino profundo, rojo barbero y blanco.", accent: "#ff5a5f", dark: "#0f1d3a", light: "#f7f6f2" },
+  { id: "whisky", name: "Whisky & cuero", description: "Café espresso, coñac y crema. Cálido y elegante.", accent: "#d08c4a", dark: "#1f150f", light: "#f5ecdd" },
+  { id: "verde-ingles", name: "Verde inglés", description: "Verde botella con detalles de bronce.", accent: "#cfa94a", dark: "#0f2a1e", light: "#f2efe6" },
+  { id: "urbano", name: "Urbano negro & neón", description: "Negro total con un acento eléctrico.", accent: "#2ee6ff", dark: "#0b0b0d", light: "#f2f2f0" },
+];
+
 const HEX = /^#[0-9a-f]{6}$/;
 const LOGO = /^\/api\/images\/\d+$/;
 
@@ -81,9 +96,8 @@ function fromHsl(h: number, s: number, l: number) {
   return `#${part(0)}${part(8)}${part(4)}`;
 }
 
-/** The darker accent used for small text and lines on light backgrounds: same hue, deep enough to read. */
-function deepAccent(accent: string, light: string) {
-  if (accent === DEFAULT_THEME.accent && light === DEFAULT_THEME.light) return "#a47749";
+/** The darker accent used for small text and lines on light backgrounds: same hue, deep enough to read (WCAG AA, 4.5:1). */
+export function deepAccent(accent: string, light: string) {
   const [r, g, b] = channels(accent);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
@@ -93,7 +107,7 @@ function deepAccent(accent: string, light: string) {
   const h = d === 0 ? 0 : max === r ? 60 * (((g - b) / d) % 6) : max === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
   l *= 0.755;
   let deep = fromHsl((h + 360) % 360, s * 0.753, l);
-  while (contrast(deep, light) < 3 && l > 0.08) {
+  while (contrast(deep, light) < 4.5 && l > 0.02) {
     l -= 0.04;
     deep = fromHsl((h + 360) % 360, s * 0.753, l);
   }
@@ -106,6 +120,8 @@ export function themeVars(theme: Theme): Record<string, string> {
   return {
     "--gold": theme.accent,
     "--gold-deep": deepAccent(theme.accent, theme.light),
+    // Text on accent-coloured buttons and bands: the dark colour when it reads well, otherwise white.
+    "--on-gold": contrast(theme.dark, theme.accent) >= 4.5 || contrast(theme.dark, theme.accent) >= contrast("#ffffff", theme.accent) ? theme.dark : "#ffffff",
     "--dark": theme.dark,
     "--paper": theme.light,
     "--font-title": (TITLE_FONTS.find((font) => font.id === theme.titleFont) ?? TITLE_FONTS[0]).stack,
@@ -118,3 +134,16 @@ export function themeVars(theme: Theme): Record<string, string> {
 export function themeCss(theme: Theme) {
   return `:root{${Object.entries(themeVars(theme)).map(([name, value]) => `${name}:${value}`).join(";")}}`;
 }
+
+/** The font files each typeface needs, so the page can start downloading the chosen ones early. */
+export const FONT_FILES: Record<string, string[]> = {
+  barlow: ["/fonts/barlow-condensed-800.woff2"],
+  bebas: ["/fonts/bebas-neue.woff2"],
+  oswald: ["/fonts/oswald.woff2"],
+  anton: ["/fonts/anton.woff2"],
+  fjalla: ["/fonts/fjalla-one.woff2"],
+  dm: ["/fonts/dm-sans.woff2"],
+  inter: ["/fonts/inter.woff2"],
+  manrope: ["/fonts/manrope.woff2"],
+  lora: ["/fonts/lora.woff2"],
+};

@@ -1,13 +1,16 @@
 "use client";
 
+import { shopUrl, useShopSlug } from "./shop-context";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, MapPin, Scissors, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Crown, MapPin, Scissors, Sparkles, Upload, X } from "lucide-react";
+import { WhatsAppIcon, whatsappLink } from "@/app/components/whatsapp";
 import { savePending, type Confirmation, type Pending } from "@/app/components/pending";
 import { addDays, formatDate, formatPrice, todayInChile, type BarberItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
 import { fill, type Texts } from "@/lib/texts";
 
-export type Selection = { serviceId: number; barberId: number | "any"; date: string };
+/** What the modal opens with. `time` preselects a start time (the "next free slot" chip); `note` travels with the reservation (the AI advisor's cut). */
+export type Selection = { serviceId: number; barberId: number | "any"; date: string; time?: string; note?: string };
 type Slot = { time: string; available: boolean };
 type Props = {
   selection: Selection;
@@ -17,6 +20,10 @@ type Props = {
   texts: Texts;
   /** Reopens a reservation made earlier on this device, straight at the "upload your receipt" screen. */
   resume?: Pending;
+  /** The signed-in club member: their details are filled in and the visit counts on their card. */
+  member?: { name: string; phone: string; email: string } | null;
+  clubEnabled?: boolean;
+  onJoinClub?: (prefill: { email: string; name: string; phone: string }) => void;
   onClose: () => void;
 };
 type Transfer = { reference: string; barber: string; instructions: string; paidToBarber: boolean };
@@ -51,12 +58,14 @@ function DepositBox({ t, price, deposit, phone, transfer }: { t: Texts; price: n
   );
 }
 
-export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, onClose }: Props) {
+export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, member, clubEnabled, onJoinClub, onClose }: Props) {
+  const slug = useShopSlug();
   const resumed = Boolean(resume);
   const [serviceId, setServiceId] = useState(selection.serviceId);
   const [barberId, setBarberId] = useState<number | "any">(selection.barberId);
   const [date, setDate] = useState(selection.date);
-  const [time, setTime] = useState("");
+  const [time, setTime] = useState(selection.time ?? "");
+  const note = selection.note ?? "";
   const [slots, setSlots] = useState<Slot[]>([]);
   const [closed, setClosed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -64,9 +73,9 @@ export default function BookingModal({ selection, services, barbers, settings, t
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [step, setStep] = useState<"schedule" | "details" | "success">(resume ? "success" : "schedule");
-  const [name, setName] = useState(resume?.name ?? "");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [name, setName] = useState(resume?.name ?? member?.name ?? "");
+  const [phone, setPhone] = useState(resume ? "" : member?.phone ?? "");
+  const [email, setEmail] = useState(resume ? "" : member?.email ?? "");
   const [accepted, setAccepted] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(resume?.confirmation ?? null);
   const [uploading, setUploading] = useState(false);
@@ -76,8 +85,10 @@ export default function BookingModal({ selection, services, barbers, settings, t
   const closeRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const service = services.find((item) => item.id === serviceId) ?? services[0];
-  // One fixed deposit for every service, set by the owner in the panel.
-  const deposit = service ? settings.depositAmount : 0;
+  // Each barber asks for their own deposit (or the shop's, or none). With "any barber" the highest
+  // one they could be asked for is shown; the confirmation then shows the real one.
+  const chosen = barbers.filter((item) => barberId === "any" || item.id === barberId);
+  const deposit = service ? Math.max(0, ...chosen.map((item) => item.deposit ?? settings.depositAmount)) : 0;
   const today = todayInChile();
   const brandFull = `${t.brandName.replace(/\.$/, "")} ${t.brandTagline}`.trim();
   const reference = confirmation ? String(confirmation.id).padStart(4, "0") : "";
@@ -117,19 +128,21 @@ export default function BookingModal({ selection, services, barbers, settings, t
     if (resumed) return; // Reopened only to upload a receipt: there is no time to choose.
     const controller = new AbortController();
     const params = new URLSearchParams({ date, barber: String(barberId), service: String(serviceId) });
-    fetch(`/api/availability?${params}`, { signal: controller.signal })
+    fetch(shopUrl(`/api/availability?${params}`, slug), { signal: controller.signal })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "No pudimos consultar los horarios.");
         setSlots(data.slots);
         setClosed(data.closed);
+        // A preselected time stays chosen only while it is still free.
+        setTime((current) => (data.slots.some((slot: Slot) => slot.time === current && slot.available) ? current : ""));
       })
       .catch((err: Error) => {
         if (err.name !== "AbortError") setError(err.message || "No pudimos consultar los horarios.");
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [resumed, date, barberId, serviceId, refresh]);
+  }, [resumed, date, barberId, serviceId, refresh, slug]);
 
   function resetAvailability() {
     setLoading(true);
@@ -147,7 +160,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
       const response = await fetch("/api/appointments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId, barberId, date, time, name, phone, email, acceptDeposit: accepted }),
+        body: JSON.stringify({ shop: slug, serviceId, barberId, date, time, name, phone, email, acceptDeposit: accepted, note }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -172,6 +185,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
     try {
       const image = await shrinkImage(file).catch(() => file);
       const body = new FormData();
+      body.append("shop", slug);
       body.append("id", String(confirmation.id));
       body.append("token", confirmation.token);
       body.append("file", image, "comprobante.jpg");
@@ -225,6 +239,8 @@ export default function BookingModal({ selection, services, barbers, settings, t
               <h2 id="booking-modal-title"><Dotted text={t.modalTitle} /></h2>
               <p>{deposit > 0 ? fill(t.modalIntroDeposit, values) : t.modalIntro}</p>
             </div>
+            <div className="modal-progress" role="progressbar" aria-label="Avance de la reserva" aria-valuemin={1} aria-valuemax={3} aria-valuenow={step === "schedule" ? 1 : 2}><i style={{ width: step === "schedule" ? "33%" : "66%" }} /></div>
+            {note && <p className="modal-note"><Sparkles size={14} aria-hidden="true" /> {note}</p>}
             <div className="modal-steps" aria-label="Pasos de la reserva">
               <div className={step === "schedule" ? "current" : "done"}><span>{step === "details" ? <Check size={13} /> : "01"}</span> {t.modalStep1}</div>
               <div className={step === "details" ? "current" : ""}><span>02</span> {deposit > 0 ? t.modalStep2Deposit : t.modalStep2}</div>
@@ -233,15 +249,36 @@ export default function BookingModal({ selection, services, barbers, settings, t
         )}
 
         {step === "schedule" && service && (
-          <div className="schedule-step">
+          <div className="schedule-step step-anim">
             <div className="modal-fields">
               <label className="modal-field"><span>{t.quickService}</span><div className="modal-input"><Scissors size={17} /><select value={serviceId} onChange={(event) => { resetAvailability(); setServiceId(Number(event.target.value)); }} aria-label="Servicio">{services.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatPrice(item.price)}</option>)}</select><ChevronDown size={16} /></div></label>
               <label className="modal-field"><span>{t.quickBarber}</span><div className="modal-input"><select value={String(barberId)} onChange={(event) => { resetAvailability(); setBarberId(event.target.value === "any" ? "any" : Number(event.target.value)); }} aria-label="Barbero"><option value="any">{t.modalAnyBarber}</option>{barbers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><ChevronDown size={16} /></div></label>
               <label className="modal-field"><span>{t.quickDate}</span><div className="modal-input date-modal-input"><CalendarDays size={17} /><input type="date" value={date} min={today} max={addDays(today, 90)} onChange={(event) => { resetAvailability(); setDate(event.target.value); }} aria-label="Fecha de la reserva" /></div></label>
             </div>
+            <div className="date-chips" role="group" aria-label="Elige el día">
+              {Array.from({ length: 8 }, (_, index) => addDays(today, index)).map((day, index) => (
+                <button type="button" key={day} className={day === date ? "date-chip selected" : "date-chip"} aria-pressed={day === date} onClick={() => { if (day !== date) { resetAvailability(); setDate(day); } }}>
+                  <small>{index === 0 ? "HOY" : index === 1 ? "MAÑANA" : formatDate(day, { weekday: "short" }).replace(".", "").toUpperCase()}</small>
+                  <strong>{Number(day.slice(8))}</strong>
+                </button>
+              ))}
+            </div>
             <div className="slots-heading"><div><h3>{t.modalSlots}</h3><p>{formatDate(date)}</p></div><span><Clock3 size={15} /> {service.duration} MIN</span></div>
             <div className="slots-area" aria-live="polite">
-              {loading ? <p className="slots-message">{t.modalLoading}</p> : closed ? <p className="slots-message">{t.modalClosed}</p> : slots.length === 0 ? <p className="slots-message">{t.modalEmpty}</p> : <div className="slots-grid">{slots.map((slot) => <button type="button" key={slot.time} disabled={!slot.available} className={time === slot.time ? "time-slot selected" : "time-slot"} aria-pressed={time === slot.time} onClick={() => { setTime(slot.time); setError(""); }}>{slot.time}</button>)}</div>}
+              {loading ? (
+                <div className="slots-skeleton" role="status" aria-label={t.modalLoading}>{Array.from({ length: 8 }, (_, index) => <span key={index} />)}</div>
+              ) : closed ? <p className="slots-message">{t.modalClosed}</p> : !slots.some((slot) => slot.available) ? <p className="slots-message">{t.modalEmpty}</p> : (
+                [["Mañana", 0, 12], ["Tarde", 12, 18], ["Noche", 18, 24]].map(([label, from, to]) => {
+                  const group = slots.filter((slot) => slot.available && Number(slot.time.slice(0, 2)) >= Number(from) && Number(slot.time.slice(0, 2)) < Number(to));
+                  if (!group.length) return null;
+                  return (
+                    <div className="slots-group" key={String(label)}>
+                      <span className="slots-group-label">{label} <small>· {group.length} {group.length === 1 ? "hora" : "horas"}</small></span>
+                      <div className="slots-grid">{group.map((slot, index) => <button type="button" key={slot.time} style={{ ["--i" as string]: Math.min(index, 10) }} className={time === slot.time ? "time-slot selected" : "time-slot"} aria-pressed={time === slot.time} onClick={() => { setTime(slot.time); setError(""); }}>{slot.time}</button>)}</div>
+                    </div>
+                  );
+                })
+              )}
             </div>
             {error && <p className="form-error" role="alert">{error}</p>}
             <div className="modal-bottom"><div><span>{t.modalTotal}</span><strong>{formatPrice(service.price)}</strong>{deposit > 0 && t.modalDepositHint && <small>{fill(t.modalDepositHint, values)}</small>}</div><button className="button button-dark" disabled={!time || loading} onClick={() => { setError(""); setStep("details"); }}>{t.modalContinue} <ArrowRight size={17} /></button></div>
@@ -249,9 +286,10 @@ export default function BookingModal({ selection, services, barbers, settings, t
         )}
 
         {step === "details" && service && (
-          <form onSubmit={submitReservation} className="details-step">
+          <form onSubmit={submitReservation} className="details-step step-anim">
             <button type="button" className="back-link" onClick={() => { setError(""); setStep("schedule"); }}><ArrowLeft size={15} /> {t.modalBack}</button>
-            <div className="reservation-summary"><div className="summary-icon"><Scissors size={21} /></div><div><strong>{service.name}</strong><span>{formatDate(date)} · {time} hrs</span><span>{barberId === "any" ? t.modalFirstBarber : barbers.find((item) => item.id === barberId)?.name} · {service.duration} min</span></div><b>{formatPrice(service.price)}</b></div>
+            <div className="reservation-summary"><div className="summary-icon"><Scissors size={21} /></div><div><strong>{service.name}</strong>{note && <span>{note}</span>}<span>{formatDate(date)} · {time} hrs</span><span>{barberId === "any" ? t.modalFirstBarber : barbers.find((item) => item.id === barberId)?.name} · {service.duration} min</span></div><b>{formatPrice(service.price)}</b></div>
+            {member && <p className="club-booking-badge"><Crown size={16} aria-hidden="true" /> Reservas como socio del club: esta visita suma a tu tarjeta.</p>}
             {t.modalDetailsTitle && <h3>{t.modalDetailsTitle}</h3>}
             {t.modalDetailsText && <p className="details-help">{t.modalDetailsText}</p>}
             <div className="customer-fields"><label>{t.modalName} <input required minLength={2} maxLength={100} placeholder={t.modalNameExample} aria-label="Nombre completo" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label><label>{t.modalPhone} <input required type="tel" maxLength={30} placeholder={t.modalPhoneExample} aria-label="Teléfono" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label><label>{t.modalEmail} <span>{t.modalOptional}</span><input type="email" maxLength={160} placeholder={t.modalEmailExample} aria-label="Correo electrónico" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label></div>
@@ -295,7 +333,21 @@ export default function BookingModal({ selection, services, barbers, settings, t
                 {receiptError && <p className="form-error" role="alert">{receiptError}</p>}
               </div>
             )}
-            <div className="success-actions"><button className="button button-dark" onClick={downloadCalendar}>{t.modalCalendar} <CalendarDays size={16} /></button><button className="success-close" onClick={onClose}>{t.modalClose}</button></div>
+            {clubEnabled && !member && onJoinClub && (
+              <div className="club-post-booking">
+                <div className="club-post-copy"><strong><Crown size={14} aria-hidden="true" /> ¿AÚN NO ERES SOCIO?</strong><span>Únete gratis al club con {email ? <b>{email}</b> : "tu correo"} y <b>esta visita se suma a tu tarjeta</b> de premios.</span></div>
+                <button type="button" className="button button-gold" onClick={() => onJoinClub({ email, name, phone })}>UNIRME GRATIS <ArrowRight size={15} /></button>
+              </div>
+            )}
+            <div className="success-actions">
+              <button className="button button-dark" onClick={downloadCalendar}>{t.modalCalendar} <CalendarDays size={16} /></button>
+              {whatsappLink(settings.phone, "") && (
+                <a className="button button-whatsapp" href={whatsappLink(settings.phone, fill(t.waAfterBooking, { marca: brandFull, reserva: reference, servicio: confirmation.service, fecha: formatDate(confirmation.date), hora: confirmation.time, barbero: confirmation.barber }))} target="_blank" rel="noopener noreferrer">
+                  {t.waAfterBookingButton} <WhatsAppIcon size={16} />
+                </a>
+              )}
+              <button className="success-close" onClick={onClose}>{t.modalClose}</button>
+            </div>
           </div>
         )}
       </div>

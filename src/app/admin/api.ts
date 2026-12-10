@@ -1,11 +1,11 @@
 // Browser helpers for the admin panel. The session token is sent inside every request body: not in a
 // cookie and not in a header, because proxies and embedded previews can drop both on the way.
 
-const KEY = "barrio_admin_session";
+const KEY = "barberpro_owner_session";
 let memory = "";
 
 export type Result = { ok: true } | { ok: false; error: string; expired?: boolean };
-export type Panel<Data> = { state: "setup" | "login" } | { state: "ready"; data: Data };
+export type Panel<Data> = { state: "login" } | { state: "noshop"; email: string; isSuperAdmin: boolean } | { state: "ready"; data: Data };
 
 type Fields = Record<string, unknown>;
 type Parsed = { ok: true; data: Fields } | { ok: false; error: string; expired?: boolean };
@@ -56,7 +56,8 @@ async function post(action: string, payload: Fields): Promise<Parsed> {
 
 function toPanel<Data>(data: Fields): Panel<Data> | null {
   if (data.state === "ready") return { state: "ready", data: data as Data };
-  if (data.state === "login" || data.state === "setup") return { state: data.state };
+  if (data.state === "noshop") return { state: "noshop", email: String(data.email ?? ""), isSuperAdmin: data.isSuperAdmin === true };
+  if (data.state === "login") return { state: "login" };
   return null;
 }
 
@@ -68,12 +69,12 @@ export async function adminCall(action: string, payload: Fields = {}): Promise<R
   return result;
 }
 
-/** Creates the first account or signs in. On success the answer already contains the panel. */
-export async function signIn<Data>(mode: "setup" | "login", email: string, password: string): Promise<{ ok: true; panel: Panel<Data> } | { ok: false; error: string }> {
-  const result = await post(mode, { email, password });
+/** Signs in, finishes a sign-up or a password reset. On success the answer already contains the panel. */
+export async function signIn<Data>(action: "login" | "signupFinish" | "resetFinish", payload: Fields): Promise<{ ok: true; panel: Panel<Data> } | { ok: false; error: string }> {
+  const result = await post(action, payload);
   if (!result.ok) return result;
   const panel = toPanel<Data>(result.data);
-  if (typeof result.data.token !== "string" || panel?.state !== "ready") {
+  if (typeof result.data.token !== "string" || !panel || panel.state === "login") {
     return { ok: false, error: "Tus datos son correctos, pero el servidor no devolvió el panel. Inténtalo de nuevo." };
   }
   setToken(result.data.token);
@@ -86,7 +87,7 @@ export async function fetchAdminState<Data>(): Promise<{ panel: Panel<Data>; exp
   const result = await post("state", {});
   const panel = result.ok ? toPanel<Data>(result.data) : null;
   if (!panel) throw new Error(result.ok ? "Unexpected panel state" : result.error);
-  if (panel.state !== "ready") setToken("");
+  if (panel.state === "login") setToken("");
   return { panel, expired: hadSession && panel.state === "login" };
 }
 
@@ -98,4 +99,10 @@ export async function adminQuery<Data>(action: string, payload: Fields = {}): Pr
     return result;
   }
   return { ok: true, data: result.data as Data };
+}
+
+/** Asks for a 6-digit code by email (sign-up or forgotten password). */
+export async function requestCode(action: "signupStart" | "resetStart", payload: Fields): Promise<Result> {
+  const result = await post(action, payload);
+  return result.ok ? { ok: true } : result;
 }

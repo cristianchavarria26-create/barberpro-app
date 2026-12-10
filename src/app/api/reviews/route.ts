@@ -1,5 +1,6 @@
 import { db } from "@/db";
 import { reviews } from "@/db/schema";
+import { publicShop } from "@/lib/public-shop";
 
 export const dynamic = "force-dynamic";
 
@@ -7,12 +8,14 @@ const json = (body: unknown, status: number) => Response.json(body, { status, he
 const oneLine = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 // Anyone can write a review, so a burst of them is capped. Nothing is published until the owner approves it.
-let recent: number[] = [];
-function underLimit() {
+const recent = new Map<number, number[]>();
+function underLimit(shopId: number) {
   const cutoff = Date.now() - 60 * 60 * 1000;
-  recent = recent.filter((time) => time > cutoff);
-  if (recent.length >= 30) return false;
-  recent.push(Date.now());
+  const list = (recent.get(shopId) ?? []).filter((time) => time > cutoff);
+  if (list.length >= 30) return false;
+  list.push(Date.now());
+  if (recent.size > 5000) recent.clear();
+  recent.set(shopId, list);
   return true;
 }
 
@@ -28,10 +31,13 @@ export async function POST(request: Request) {
   if (name.length < 2 || comment.length < 5 || !Number.isInteger(rating) || rating < 1 || rating > 5) {
     return json({ error: "Escribe tu nombre, elige las estrellas y cuéntanos un poco más." }, 400);
   }
-  if (!underLimit()) return json({ error: "Recibimos muchas reseñas en poco tiempo. Inténtalo más tarde." }, 429);
+  const found = await publicShop(body?.shop).catch(() => null);
+  if (!found) return json({ error: "No pudimos guardar tu reseña. Inténtalo de nuevo." }, 503);
+  if (!found.ok) return found.response;
+  if (!underLimit(found.shop.id)) return json({ error: "Recibimos muchas reseñas en poco tiempo. Inténtalo más tarde." }, 429);
 
   try {
-    await db.insert(reviews).values({ name, rating, comment });
+    await db.insert(reviews).values({ shopId: found.shop.id, name, rating, comment });
     return json({ ok: true }, 201);
   } catch (error) {
     console.error("Review error:", error);

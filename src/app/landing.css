@@ -1,0 +1,33 @@
+/* The BarberPro front page (/). Scoped to .lp so it never touches a shop's own page. */
+.lp{min-height:100vh;background:#141511;color:#f3f1ea;font-family:"DM Sans",Arial,sans-serif}
+.lp a{color:inherit}
+.lp-top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px clamp(18px,5vw,64px)}
+.lp-top nav{display:flex;align-items:center;gap:14px}
+.lp-logo{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;font-size:26px;letter-spacing:.04em}
+.lp-logo span{color:#cfa16b}
+.lp-link{text-decoration:none;font-weight:600}
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 24px;background:#cfa16b;color:#141511!important;font-weight:700;text-decoration:none;border-radius:999px;transition:transform .15s ease,background .15s ease}
+.lp-btn:hover{background:#ddb684;transform:translateY(-1px)}
+.lp-btn.small{min-height:40px;padding:0 18px;font-size:14px}
+.lp-btn.ghost{background:transparent;color:#f3f1ea!important;border:1.5px solid #f3f1ea}
+.lp-btn.ghost:hover{background:rgba(243,241,234,.1)}
+.lp-hero{display:grid;grid-template-columns:1.1fr .9fr;gap:clamp(24px,5vw,72px);align-items:center;padding:clamp(24px,6vw,80px) clamp(18px,5vw,64px)}
+.lp-kicker{color:#cfa16b;font-weight:700;letter-spacing:.14em;font-size:13px;margin:0 0 12px}
+.lp-hero h1{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;font-size:clamp(42px,6.5vw,84px);line-height:.95;margin:0 0 20px;text-transform:uppercase}
+.lp-hero-text>p{font-size:18px;line-height:1.55;color:#d9d6cc;max-width:560px}
+.lp-actions{display:flex;flex-wrap:wrap;gap:12px;margin:28px 0 18px}
+.lp-small{font-size:14px!important;color:#b9b5aa!important}
+.lp-hero-photo img{width:100%;height:auto;aspect-ratio:9/11;object-fit:cover;border-radius:20px}
+.lp-features{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:0 clamp(18px,5vw,64px) clamp(40px,6vw,80px)}
+.lp-features article{background:#1f201b;border:1px solid #2e2f28;border-radius:16px;padding:24px}
+.lp-features svg{color:#cfa16b}
+.lp-features h2{font-size:19px;margin:12px 0 6px}
+.lp-features p{margin:0;color:#c9c5ba;line-height:1.5}
+.lp-steps{background:#f3f1ea;color:#181915;padding:clamp(40px,6vw,80px) clamp(18px,5vw,64px);text-align:center}
+.lp-steps h2{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;font-size:clamp(34px,5vw,56px);margin:0 0 28px;text-transform:uppercase}
+.lp-steps ol{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:0;margin:0 0 32px;counter-reset:s;text-align:left}
+.lp-steps li{counter-increment:s;background:#fff;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:8px}
+.lp-steps li::before{content:counter(s);font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;font-size:40px;color:#88653c}
+.lp-steps li span{color:#4a4a42;line-height:1.5}
+.lp-foot{padding:28px;text-align:center;color:#9d998e;font-size:14px}
+@media (max-width:800px){.lp-hero{grid-template-columns:1fr}.lp-hero-photo{order:-1}.lp-hero-photo img{aspect-ratio:4/3}.lp-features,.lp-steps ol{grid-template-columns:1fr}.lp-top .lp-link{display:none}}
