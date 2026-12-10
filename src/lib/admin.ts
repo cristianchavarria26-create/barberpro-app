@@ -1,8 +1,8 @@
 import { and, eq, gte, isNull, ne, sql } from "drizzle-orm";
 import { deleteAccount } from "@/lib/barber-auth";
 import { db } from "@/db";
-import { adminUsers, appointments, barbers, blocks, images, reviews, services, settings } from "@/db/schema";
-import { createSession, hashPassword, verifyPassword } from "@/lib/auth";
+import { appointments, barbers, blocks, images, reviews, services, shops } from "@/db/schema";
+import { barberEmailTaken } from "@/lib/auth";
 import { DEFAULT_PHOTOS, addDays, isEmail, isValidDate, isValidTime, timeToMinutes, todayInChile, type DaySchedule } from "@/lib/booking";
 import { editedTexts } from "@/lib/texts";
 import { resolveTheme } from "@/lib/theme";
@@ -14,56 +14,28 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UPLOADED = /^\/api\/images\/(\d+)$/;
 const BUNDLED = /^\/images\/[\w.-]+$/;
 
-// The API route checks the session; every function here validates its own input.
+// The API route checks the session and passes the shop id it read from it. Every function here works
+// only inside that shop: each query is filtered by shop_id, so an id from another shop is "not found".
 const fail = (error: string): Result => ({ ok: false, error });
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 const toId = (value: unknown) => (Number.isInteger(value) && (value as number) > 0 ? (value as number) : null);
 
-async function removeUploaded(url: string) {
+export async function removeUploaded(shopId: number, url: string) {
   const match = UPLOADED.exec(url);
-  // Only site photos can be removed this way; payment receipts belong to their reservation.
-  if (match) await db.delete(images).where(and(eq(images.id, Number(match[1])), eq(images.private, false)));
+  // Only this shop's site photos can be removed this way; payment receipts belong to their reservation.
+  if (match) await db.delete(images).where(and(eq(images.id, Number(match[1])), eq(images.shopId, shopId), eq(images.private, false)));
 }
 
-// Slows down password guessing: five misses lock that email for fifteen minutes.
-const attempts = new Map<string, { count: number; until: number }>();
-const LOCK_MS = 15 * 60 * 1000;
-
-export async function setupAdmin(emailInput: string, password: string): Promise<Result> {
-  const email = text(emailInput, 160).toLowerCase();
-  if (!EMAIL.test(email)) return fail("Ingresa un correo válido.");
-  if (typeof password !== "string" || password.length < 8 || password.length > 200) {
-    return fail("La contraseña debe tener al menos 8 caracteres.");
-  }
-  const userId = await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('admin-setup'))`);
-    const [existing] = await tx.select({ id: adminUsers.id }).from(adminUsers).limit(1);
-    if (existing) return null;
-    const [created] = await tx.insert(adminUsers).values({ email, passwordHash: hashPassword(password) }).returning({ id: adminUsers.id });
-    return created.id;
-  });
-  if (!userId) return fail("Ya existe una cuenta de administración. Inicia sesión.");
-  return { ok: true, token: await createSession(userId) };
+/** True when the url is a photo uploaded by this same shop (or one of the bundled photos). */
+export async function ownPhoto(shopId: number, url: string) {
+  if (BUNDLED.test(url)) return true;
+  const match = UPLOADED.exec(url);
+  if (!match) return false;
+  const [row] = await db.select({ id: images.id }).from(images).where(and(eq(images.id, Number(match[1])), eq(images.shopId, shopId), eq(images.private, false))).limit(1);
+  return Boolean(row);
 }
 
-export async function login(emailInput: string, password: string): Promise<Result> {
-  const email = text(emailInput, 160).toLowerCase();
-  const now = Date.now();
-  const entry = attempts.get(email);
-  if (entry && entry.count >= 5 && entry.until > now) {
-    return fail("Demasiados intentos. Espera 15 minutos y vuelve a probar.");
-  }
-  const [user] = email ? await db.select().from(adminUsers).where(eq(adminUsers.email, email)) : [];
-  if (!user || typeof password !== "string" || !verifyPassword(password, user.passwordHash)) {
-    if (attempts.size > 5000) attempts.clear();
-    attempts.set(email, { count: entry && entry.until > now ? entry.count + 1 : 1, until: now + LOCK_MS });
-    return fail("Correo o contraseña incorrectos.");
-  }
-  attempts.delete(email);
-  return { ok: true, token: await createSession(user.id) };
-}
-
-export async function saveService(input: { id?: number; name: string; description: string; duration: number; price: number; active: boolean }): Promise<Result> {
+export async function saveService(shopId: number, input: { id?: number; name: string; description: string; duration: number; price: number; active: boolean }): Promise<Result> {
   const name = text(input?.name, 80);
   const description = text(input?.description, 200);
   const { duration, price } = input ?? {};
@@ -73,19 +45,19 @@ export async function saveService(input: { id?: number; name: string; descriptio
   const values = { name, description, duration, price, active: input.active !== false };
 
   if (input.id === undefined) {
-    await db.insert(services).values(values);
+    await db.insert(services).values({ ...values, shopId });
     return OK;
   }
   const id = toId(input.id);
-  const updated = id ? await db.update(services).set(values).where(eq(services.id, id)).returning({ id: services.id }) : [];
+  const updated = id ? await db.update(services).set(values).where(and(eq(services.id, id), eq(services.shopId, shopId))).returning({ id: services.id }) : [];
   return updated.length ? OK : fail("Ese servicio ya no existe.");
 }
 
-export async function deleteService(idInput: number): Promise<Result> {
+export async function deleteService(shopId: number, idInput: number): Promise<Result> {
   const id = toId(idInput);
   if (!id) return fail("Ese servicio ya no existe.");
   // Past and upcoming reservations keep their own copy of the service name and price.
-  await db.delete(services).where(eq(services.id, id));
+  await db.delete(services).where(and(eq(services.id, id), eq(services.shopId, shopId)));
   return OK;
 }
 
@@ -94,14 +66,15 @@ export async function deleteService(idInput: number): Promise<Result> {
  * that person may sign up with, and later only change that email or whether they are active. Name,
  * specialty, photo, payment details and hours belong to the barber, who edits them in their app.
  */
-export async function saveBarber(input: { id?: number; name?: string; email?: string; active?: boolean }): Promise<Result> {
+export async function saveBarber(shopId: number, input: { id?: number; name?: string; email?: string; active?: boolean }): Promise<Result> {
   const email = text(input?.email, 160).toLowerCase();
   if (email && !isEmail(email)) return fail("El correo del barbero no es válido.");
   const id = input?.id === undefined ? null : toId(input.id);
   if (input?.id !== undefined && !id) return fail("Ese barbero ya no existe.");
   if (email) {
-    const [taken] = await db.select({ id: barbers.id }).from(barbers).where(and(sql`lower(${barbers.email}) = ${email}`, id ? ne(barbers.id, id) : sql`true`)).limit(1);
-    if (taken) return fail("Ese correo ya está asignado a otra persona del equipo.");
+    // A barber belongs to one shop, so an email can be in only one team on the whole platform.
+    const taken = await barberEmailTaken(email, id);
+    if (taken) return fail(taken.shopId === shopId ? "Ese correo ya está asignado a otra persona del equipo." : "Ese correo ya pertenece al equipo de otra barbería. Pídele al barbero que use otro correo.");
   }
   const active = input.active !== false;
 
@@ -109,46 +82,45 @@ export async function saveBarber(input: { id?: number; name?: string; email?: st
     const name = text(input?.name, 100);
     if (name.length < 2) return fail("Escribe el nombre del barbero.");
     if (!email) return fail("Escribe el correo con que el barbero creará su cuenta.");
-    await db.insert(barbers).values({ name, role: "", photo: "", paymentInstructions: "", email, active });
+    await db.insert(barbers).values({ shopId, name, role: "", photo: "", paymentInstructions: "", email, active });
     return OK;
   }
-  const [previous] = await db.select({ email: barbers.email }).from(barbers).where(eq(barbers.id, id));
+  const [previous] = await db.select({ email: barbers.email }).from(barbers).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId)));
   if (!previous) return fail("Ese barbero ya no existe.");
-  await db.update(barbers).set({ email, active }).where(eq(barbers.id, id));
+  await db.update(barbers).set({ email, active }).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId)));
   // A new email means a new person signs up with it: the old account (and its sessions) is removed.
-  if (previous.email.trim().toLowerCase() !== email) await deleteAccount(id);
+  if (previous.email.trim().toLowerCase() !== email) await deleteAccount(shopId, id);
   return OK;
 }
 
 /** Clears a barber's account (the owner never sees the password): they must create it again. */
-export async function resetBarberAccount(idInput: unknown): Promise<Result> {
+export async function resetBarberAccount(shopId: number, idInput: unknown): Promise<Result> {
   const id = toId(idInput);
-  const [barber] = id ? await db.select({ id: barbers.id }).from(barbers).where(eq(barbers.id, id)) : [];
+  const [barber] = id ? await db.select({ id: barbers.id }).from(barbers).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId))) : [];
   if (!barber) return fail("Ese barbero ya no existe.");
-  await deleteAccount(barber.id);
+  await deleteAccount(shopId, barber.id);
   return OK;
 }
 
-export async function deleteBarber(idInput: number): Promise<Result> {
+export async function deleteBarber(shopId: number, idInput: number): Promise<Result> {
   const id = toId(idInput);
   if (!id) return fail("Ese barbero ya no existe.");
   const [upcoming] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(appointments)
-    .where(and(eq(appointments.barberId, id), gte(appointments.appointmentDate, todayInChile()), ne(appointments.status, "cancelled")));
+    .where(and(eq(appointments.shopId, shopId), eq(appointments.barberId, id), gte(appointments.appointmentDate, todayInChile()), ne(appointments.status, "cancelled")));
   if (upcoming.count > 0) {
     const blocking = upcoming.count === 1 ? "Tiene 1 reserva próxima. Pídele que la cancele o la atienda desde su app" : `Tiene ${upcoming.count} reservas próximas. Pídele que las cancele o las atienda desde su app`;
     return fail(`${blocking}, o desmarca "Activo" para que no reciba más.`);
   }
-  const [removed] = await db.delete(barbers).where(eq(barbers.id, id)).returning({ photo: barbers.photo });
+  const [removed] = await db.delete(barbers).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId))).returning({ photo: barbers.photo });
   if (removed) {
-    await deleteAccount(id);
-    await removeUploaded(removed.photo);
+    await removeUploaded(shopId, removed.photo);
   }
   return OK;
 }
 
-export async function saveSettings(input: { address: string; commune: string; city: string; phone: string; email: string; depositAmount: number; paymentInstructions: string }): Promise<Result> {
+export async function saveSettings(shopId: number, input: { address: string; commune: string; city: string; phone: string; email: string; depositAmount: number; paymentInstructions: string }): Promise<Result> {
   const address = text(input?.address, 160);
   const commune = text(input?.commune, 80);
   const city = text(input?.city, 80);
@@ -161,11 +133,11 @@ export async function saveSettings(input: { address: string; commune: string; ci
   if (phoneDigits.length < 8 || phoneDigits.length > 15) return fail("Ingresa un teléfono válido.");
   if (!EMAIL.test(email)) return fail("Ingresa un correo de contacto válido.");
   if (!Number.isInteger(depositAmount) || depositAmount < 0 || depositAmount > 1_000_000) return fail("El abono debe ser un monto en pesos, sin puntos ni decimales.");
-  await db.update(settings).set({ address, commune, city, phone, email, depositAmount, paymentInstructions }).where(eq(settings.id, 1));
+  await db.update(shops).set({ address, commune, city, phone, email, depositAmount, paymentInstructions }).where(eq(shops.id, shopId));
   return OK;
 }
 
-export async function saveSchedule(input: DaySchedule[]): Promise<Result> {
+export async function saveSchedule(shopId: number, input: DaySchedule[]): Promise<Result> {
   if (!Array.isArray(input) || input.length !== 7) return fail("Revisa los horarios e inténtalo de nuevo.");
   const schedule: DaySchedule[] = [];
   for (const day of input) {
@@ -174,54 +146,55 @@ export async function saveSchedule(input: DaySchedule[]): Promise<Result> {
     if (open && timeToMinutes(day.start) >= timeToMinutes(day.end)) return fail("La hora de cierre debe ser posterior a la de apertura.");
     schedule.push({ open, start: day.start, end: day.end });
   }
-  await db.update(settings).set({ schedule }).where(eq(settings.id, 1));
+  await db.update(shops).set({ schedule }).where(eq(shops.id, shopId));
   return OK;
 }
 
-export async function saveSitePhoto(slot: string, url: string): Promise<Result> {
+export async function saveSitePhoto(shopId: number, slot: string, url: string): Promise<Result> {
   if (slot !== "heroImage" && slot !== "aboutImage" && slot !== "visitImage") return fail("Esa foto no existe.");
   // An empty url restores the original photo.
   const next = url ? text(url, 255) : DEFAULT_PHOTOS[slot];
-  if (url && !UPLOADED.test(next)) return fail("La foto no es válida. Vuelve a subirla.");
-  const [current] = await db.select().from(settings).where(eq(settings.id, 1));
+  if (url && (!UPLOADED.test(next) || !(await ownPhoto(shopId, next)))) return fail("La foto no es válida. Vuelve a subirla.");
+  const [current] = await db.select().from(shops).where(eq(shops.id, shopId));
   if (!current) return fail("No encontramos la configuración del sitio.");
   const change = slot === "heroImage" ? { heroImage: next } : slot === "aboutImage" ? { aboutImage: next } : { visitImage: next };
-  await db.update(settings).set(change).where(eq(settings.id, 1));
-  if (current[slot] !== next) await removeUploaded(current[slot]);
+  await db.update(shops).set(change).where(eq(shops.id, shopId));
+  if (current[slot] !== next) await removeUploaded(shopId, current[slot]);
   return OK;
 }
 
-export async function saveTexts(input: unknown): Promise<Result> {
-  await db.update(settings).set({ texts: editedTexts(input) }).where(eq(settings.id, 1));
+export async function saveTexts(shopId: number, input: unknown): Promise<Result> {
+  await db.update(shops).set({ texts: editedTexts(input) }).where(eq(shops.id, shopId));
   return OK;
 }
 
-export async function saveTheme(input: unknown): Promise<Result> {
+export async function saveTheme(shopId: number, input: unknown): Promise<Result> {
   // Colours must be real hex colours and fonts must come from the offered list; anything else becomes the original.
   const theme = resolveTheme(input);
-  const [current] = await db.select({ theme: settings.theme }).from(settings).where(eq(settings.id, 1));
+  if (theme.logo && !(await ownPhoto(shopId, theme.logo))) return fail("El logo no es válido. Vuelve a subirlo.");
+  const [current] = await db.select({ theme: shops.theme }).from(shops).where(eq(shops.id, shopId));
   if (!current) return fail("No encontramos la configuración del sitio.");
   const previousLogo = resolveTheme(current.theme).logo;
-  await db.update(settings).set({ theme }).where(eq(settings.id, 1));
-  if (previousLogo && previousLogo !== theme.logo) await removeUploaded(previousLogo);
+  await db.update(shops).set({ theme }).where(eq(shops.id, shopId));
+  if (previousLogo && previousLogo !== theme.logo) await removeUploaded(shopId, previousLogo);
   return OK;
 }
 
-export async function setReviewStatus(idInput: unknown, status: unknown): Promise<Result> {
+export async function setReviewStatus(shopId: number, idInput: unknown, status: unknown): Promise<Result> {
   const id = toId(idInput);
   if (status !== "shown" && status !== "hidden") return fail("Esa opción no existe.");
-  const updated = id ? await db.update(reviews).set({ status }).where(eq(reviews.id, id)).returning({ id: reviews.id }) : [];
+  const updated = id ? await db.update(reviews).set({ status }).where(and(eq(reviews.id, id), eq(reviews.shopId, shopId))).returning({ id: reviews.id }) : [];
   return updated.length ? OK : fail("Esa reseña ya no existe.");
 }
 
-export async function deleteReview(idInput: unknown): Promise<Result> {
+export async function deleteReview(shopId: number, idInput: unknown): Promise<Result> {
   const id = toId(idInput);
   if (!id) return fail("Esa reseña ya no existe.");
-  await db.delete(reviews).where(eq(reviews.id, id));
+  await db.delete(reviews).where(and(eq(reviews.id, id), eq(reviews.shopId, shopId)));
   return OK;
 }
 
-export async function saveBlock(input: { startDate?: unknown; endDate?: unknown; allDay?: unknown; startTime?: unknown; endTime?: unknown; reason?: unknown }): Promise<Result> {
+export async function saveBlock(shopId: number, input: { startDate?: unknown; endDate?: unknown; allDay?: unknown; startTime?: unknown; endTime?: unknown; reason?: unknown }): Promise<Result> {
   const startDate = typeof input?.startDate === "string" ? input.startDate : "";
   const endDate = typeof input?.endDate === "string" ? input.endDate : "";
   const today = todayInChile();
@@ -243,12 +216,12 @@ export async function saveBlock(input: { startDate?: unknown; endDate?: unknown;
   const barberId: number | null = null;
 
   // Reservations already made inside the block are left alone; the panel points them out so the owner can warn those customers.
-  await db.insert(blocks).values({ barberId, startDate, endDate, startTime, endTime, reason: text(input.reason, 120) });
+  await db.insert(blocks).values({ shopId, barberId, startDate, endDate, startTime, endTime, reason: text(input.reason, 120) });
   return OK;
 }
 
-export async function deleteBlock(idInput: unknown): Promise<Result> {
+export async function deleteBlock(shopId: number, idInput: unknown): Promise<Result> {
   const id = toId(idInput);
-  const removed = id ? await db.delete(blocks).where(and(eq(blocks.id, id), isNull(blocks.barberId))).returning({ id: blocks.id }) : [];
+  const removed = id ? await db.delete(blocks).where(and(eq(blocks.id, id), eq(blocks.shopId, shopId), isNull(blocks.barberId))).returning({ id: blocks.id }) : [];
   return removed.length ? OK : fail("Ese cierre ya no existe (los días libres de cada barbero los maneja él en su app).");
 }

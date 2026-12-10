@@ -1,6 +1,6 @@
 export type DaySchedule = { open: boolean; start: string; end: string };
 export type ServiceItem = { id: number; name: string; description: string; duration: number; price: number };
-export type BarberItem = { id: number; name: string; role: string; photo: string; /** Server only: the barber's own weekly hours, or null to follow the shop's. */ schedule?: DaySchedule[] | null };
+export type BarberItem = { id: number; name: string; role: string; photo: string; /** Server only: the barber's own weekly hours, or null to follow the shop's. */ schedule?: DaySchedule[] | null; /** The deposit this barber asks for (their own or the shop's). */ deposit?: number };
 export type SiteSettings = {
   address: string;
   commune: string;

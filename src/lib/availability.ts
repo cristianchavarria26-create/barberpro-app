@@ -39,30 +39,30 @@ export function slotsForDay(input: { date: string; service: ServiceItem; candida
   return { slots, closed: false };
 }
 
-async function bookedBetween(from: string, to: string): Promise<Booked[]> {
+async function bookedBetween(shopId: number, from: string, to: string): Promise<Booked[]> {
   return db
     .select({ barberId: appointments.barberId, date: appointments.appointmentDate, time: appointments.appointmentTime, duration: appointments.duration })
     .from(appointments)
-    .where(and(gte(appointments.appointmentDate, from), lte(appointments.appointmentDate, to), ne(appointments.status, "cancelled")));
+    .where(and(eq(appointments.shopId, shopId), gte(appointments.appointmentDate, from), lte(appointments.appointmentDate, to), ne(appointments.status, "cancelled")));
 }
 
-export async function availabilityFor(date: string, service: ServiceItem, candidates: BarberItem[], shop: DaySchedule[]) {
+export async function availabilityFor(shopId: number, date: string, service: ServiceItem, candidates: BarberItem[], shop: DaySchedule[]) {
   if (!isDateInRange(date)) return { slots: [] as Slot[], closed: true };
   const [booked, blocks] = await Promise.all([
     db
       .select({ barberId: appointments.barberId, date: appointments.appointmentDate, time: appointments.appointmentTime, duration: appointments.duration })
       .from(appointments)
-      .where(and(eq(appointments.appointmentDate, date), ne(appointments.status, "cancelled"))),
-    getBlocks(date, date),
+      .where(and(eq(appointments.shopId, shopId), eq(appointments.appointmentDate, date), ne(appointments.status, "cancelled"))),
+    getBlocks(shopId, date, date),
   ]);
   return slotsForDay({ date, service, candidates, shop, blocks, booked });
 }
 
 /** The first free time from today on (looking `days` days ahead), for the "next free slot" chip. */
-export async function nextFreeSlot(service: ServiceItem, candidates: BarberItem[], shop: DaySchedule[], days = 7) {
+export async function nextFreeSlot(shopId: number, service: ServiceItem, candidates: BarberItem[], shop: DaySchedule[], days = 7) {
   const today = todayInChile();
   const last = addDays(today, days - 1);
-  const [booked, blocks] = await Promise.all([bookedBetween(today, last), getBlocks(today, last)]);
+  const [booked, blocks] = await Promise.all([bookedBetween(shopId, today, last), getBlocks(shopId, today, last)]);
   for (let i = 0; i < days; i += 1) {
     const date = addDays(today, i);
     const free = slotsForDay({ date, service, candidates, shop, blocks, booked }).slots.find((slot) => slot.available);

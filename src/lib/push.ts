@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import webpush from "web-push";
 import { db } from "@/db";
-import { settings } from "@/db/schema";
+import { shops } from "@/db/schema";
 import { resolveSiteConfig, type PushSubscriptionRecord } from "@/lib/site-config";
 
 // Web Push to the owner's phone or computer, even with the admin panel closed. It needs a VAPID key
@@ -29,7 +29,7 @@ function configure(fallbackEmail: string) {
 const MAX_DEVICES = 10;
 
 /** Saves one device of the owner; the newest ten are kept. */
-export async function addPushSubscription(input: unknown) {
+export async function addPushSubscription(shopId: number, input: unknown) {
   const raw = (input ?? {}) as Partial<PushSubscriptionRecord>;
   const record: PushSubscriptionRecord = {
     endpoint: typeof raw.endpoint === "string" ? raw.endpoint.slice(0, 600) : "",
@@ -38,25 +38,25 @@ export async function addPushSubscription(input: unknown) {
   };
   if (!record.endpoint.startsWith("https://") || !record.keys.p256dh || !record.keys.auth) return false;
   await db.transaction(async (tx) => {
-    const [row] = await tx.select({ clubConfig: settings.clubConfig }).from(settings).where(eq(settings.id, 1)).for("update");
+    const [row] = await tx.select({ clubConfig: shops.clubConfig }).from(shops).where(eq(shops.id, shopId)).for("update");
     const current = resolveSiteConfig(row?.clubConfig).push.filter((item) => item.endpoint !== record.endpoint);
     const next = [...current, record].slice(-MAX_DEVICES);
-    await tx.update(settings).set({ clubConfig: sql`${settings.clubConfig} || ${JSON.stringify({ push: next })}::jsonb` }).where(eq(settings.id, 1));
+    await tx.update(shops).set({ clubConfig: sql`${shops.clubConfig} || ${JSON.stringify({ push: next })}::jsonb` }).where(eq(shops.id, shopId));
   });
   return true;
 }
 
-export async function removePushSubscriptions(endpoints: string[]) {
+export async function removePushSubscriptions(shopId: number, endpoints: string[]) {
   if (!endpoints.length) return;
   await db.transaction(async (tx) => {
-    const [row] = await tx.select({ clubConfig: settings.clubConfig }).from(settings).where(eq(settings.id, 1)).for("update");
+    const [row] = await tx.select({ clubConfig: shops.clubConfig }).from(shops).where(eq(shops.id, shopId)).for("update");
     const next = resolveSiteConfig(row?.clubConfig).push.filter((item) => !endpoints.includes(item.endpoint));
-    await tx.update(settings).set({ clubConfig: sql`${settings.clubConfig} || ${JSON.stringify({ push: next })}::jsonb` }).where(eq(settings.id, 1));
+    await tx.update(shops).set({ clubConfig: sql`${shops.clubConfig} || ${JSON.stringify({ push: next })}::jsonb` }).where(eq(shops.id, shopId));
   });
 }
 
 /** Sends a notification to every saved device. Devices the browser has revoked are forgotten. */
-export async function sendOwnerPush(subscriptions: PushSubscriptionRecord[], payload: { title: string; body: string; url?: string; tag?: string }, shopEmail: string) {
+export async function sendOwnerPush(shopId: number, subscriptions: PushSubscriptionRecord[], payload: { title: string; body: string; url?: string; tag?: string }, shopEmail: string) {
   if (!pushReady() || !subscriptions.length) return { sent: 0, failed: 0 };
   configure(shopEmail);
   const gone: string[] = [];
@@ -73,6 +73,6 @@ export async function sendOwnerPush(subscriptions: PushSubscriptionRecord[], pay
       }
     }),
   );
-  await removePushSubscriptions(gone).catch((error) => console.error("Push cleanup error:", error));
+  await removePushSubscriptions(shopId, gone).catch((error) => console.error("Push cleanup error:", error));
   return { sent, failed: subscriptions.length - sent };
 }

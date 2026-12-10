@@ -20,12 +20,12 @@ export type MonthStats = {
 };
 
 /** The figures of one month ("2026-11"). Returns null for anything that is not a real month. */
-export async function monthStats(monthInput: unknown): Promise<MonthStats | null> {
+export async function monthStats(shopId: number, monthInput: unknown): Promise<MonthStats | null> {
   if (typeof monthInput !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthInput)) return null;
   const [year, month] = monthInput.split("-").map(Number);
   const start = `${monthInput}-01`;
   const end = `${monthInput}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, "0")}`;
-  const inMonth = and(gte(appointments.appointmentDate, start), lte(appointments.appointmentDate, end));
+  const inMonth = and(eq(appointments.shopId, shopId), gte(appointments.appointmentDate, start), lte(appointments.appointmentDate, end));
 
   const [[totals], services, firsts, perBarber] = await Promise.all([
     db
@@ -48,7 +48,7 @@ export async function monthStats(monthInput: unknown): Promise<MonthStats | null
     db
       .select({ first: sql<string>`min(${appointments.appointmentDate})` })
       .from(appointments)
-      .where(ne(appointments.status, "cancelled"))
+      .where(and(eq(appointments.shopId, shopId), ne(appointments.status, "cancelled")))
       .groupBy(sql`regexp_replace(${appointments.customerPhone}, '[^0-9]', '', 'g')`),
     db
       .select({
@@ -61,7 +61,7 @@ export async function monthStats(monthInput: unknown): Promise<MonthStats | null
         revenue: sql<number>`coalesce(sum(${appointments.price}) filter (where ${appointments.status} not in ('cancelled', 'no_show')), 0)::int`,
       })
       .from(appointments)
-      .leftJoin(barbers, eq(barbers.id, appointments.barberId))
+      .leftJoin(barbers, and(eq(barbers.id, appointments.barberId), eq(barbers.shopId, shopId)))
       .where(inMonth)
       .groupBy(appointments.barberId)
       .orderBy(desc(sql`count(*)`)),
@@ -83,7 +83,7 @@ export async function monthStats(monthInput: unknown): Promise<MonthStats | null
  * The shop at a glance for the owner's panel: counts only, plus a one-line summary of the latest
  * reservations ("Nueva reserva con Matías, jue 10 dic 16:00") without any customer data.
  */
-export async function shopOverview(today: string) {
+export async function shopOverview(shopId: number, today: string) {
   const week = addDays(today, 6);
   const [[counts], perBarber, latest] = await Promise.all([
     db
@@ -95,7 +95,7 @@ export async function shopOverview(today: string) {
         depositsWaiting: sql<number>`(count(*) filter (where ${appointments.depositAmount} > 0 and not ${appointments.depositPaid} and ${appointments.receiptImageId} is null))::int`,
       })
       .from(appointments)
-      .where(and(gte(appointments.appointmentDate, today), ne(appointments.status, "cancelled"))),
+      .where(and(eq(appointments.shopId, shopId), gte(appointments.appointmentDate, today), ne(appointments.status, "cancelled"))),
     db
       .select({
         barberId: appointments.barberId,
@@ -104,11 +104,12 @@ export async function shopOverview(today: string) {
         upcoming: sql<number>`count(*)::int`,
       })
       .from(appointments)
-      .where(and(gte(appointments.appointmentDate, today), ne(appointments.status, "cancelled")))
+      .where(and(eq(appointments.shopId, shopId), gte(appointments.appointmentDate, today), ne(appointments.status, "cancelled")))
       .groupBy(appointments.barberId),
     db
       .select({ id: appointments.id, barberName: appointments.barberName, serviceName: appointments.serviceName, date: appointments.appointmentDate, time: appointments.appointmentTime, status: appointments.status, createdAt: appointments.createdAt })
       .from(appointments)
+      .where(eq(appointments.shopId, shopId))
       .orderBy(desc(appointments.id))
       .limit(10),
   ]);

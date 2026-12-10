@@ -209,9 +209,18 @@ export async function sendClubCode(email: string, code: string, brand: string, n
 
 /** The code that proves a barber's email: to create their portal account, or to choose a new password. */
 export async function sendBarberCode(email: string, code: string, brand: string, name: string, purpose: "signup" | "reset"): Promise<boolean> {
-  const what = purpose === "signup" ? `crear tu cuenta en el portal de barberos de ${brand}` : `cambiar tu contraseña del portal de barberos de ${brand}`;
+  const what = purpose === "signup" ? `crear tu cuenta en la app de barberos de ${brand}` : `cambiar tu contraseña de la app de barberos de ${brand}`;
   const text = [`Hola ${oneLine(name).split(" ")[0]}:`, "", `Tu código para ${what} es:`, "", `    ${code}`, "", "Vence en 10 minutos y solo sirve una vez.", "Si no lo pediste, puedes ignorar este correo: nadie puede entrar sin él.", "", brand].join("\n");
   const subject = purpose === "signup" ? `${code} es tu código para crear tu cuenta de barbero` : `${code} es tu código para cambiar tu contraseña`;
+  return (await sendMail(email, subject, text)) === "sent";
+}
+
+/** The code that proves a shop owner's email: to create their BarberPro account, or to choose a new password. */
+export async function sendOwnerCode(email: string, code: string, purpose: "signup" | "reset", name?: string): Promise<boolean> {
+  const greeting = name ? `Hola ${oneLine(name).split(" ")[0]}:` : "Hola:";
+  const what = purpose === "signup" ? "crear tu barbería en BarberPro" : "cambiar tu contraseña de BarberPro";
+  const text = [greeting, "", `Tu código para ${what} es:`, "", `    ${code}`, "", "Vence en 10 minutos y solo sirve una vez.", "Si no lo pediste, puedes ignorar este correo: nadie puede entrar sin él.", "", "BarberPro"].join("\n");
+  const subject = purpose === "signup" ? `${code} es tu código para crear tu barbería` : `${code} es tu código para cambiar tu contraseña`;
   return (await sendMail(email, subject, text)) === "sent";
 }
 

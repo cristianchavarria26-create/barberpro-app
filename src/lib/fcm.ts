@@ -1,13 +1,13 @@
 import { createSign } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { settings } from "@/db/schema";
+import { shops } from "@/db/schema";
 
 // Native push for the barbers' Android app through Firebase Cloud Messaging (HTTP v1). It is OFF until
 // the owner adds a Firebase project: set FCM_SERVICE_ACCOUNT (the service-account JSON, one line) in the
 // site's environment and build the app with google-services.json. Until then the app keeps working with
 // its own checks (while open, and every ~15 minutes in the background) and nothing here runs.
-// Device tokens are kept in settings.club_config under "barberDevices" (no new tables).
+// Device tokens are kept in the shop's club_config under "barberDevices".
 
 export type BarberDevice = { barberId: number; token: string; platform: string; updatedAt: string };
 const MAX_DEVICES = 200;
@@ -22,11 +22,16 @@ export function readDevices(clubConfig: unknown): BarberDevice[] {
 }
 
 /** Remembers this device for the barber (one entry per token). */
-export async function registerDevice(barberId: number, token: string, platform: string, clubConfig: unknown) {
+async function rawConfig(shopId: number) {
+  const [row] = await db.select({ clubConfig: shops.clubConfig }).from(shops).where(eq(shops.id, shopId));
+  return row?.clubConfig ?? {};
+}
+
+export async function registerDevice(shopId: number, barberId: number, token: string, platform: string) {
   if (!/^[\w:\-.]{20,4096}$/.test(token)) return false;
-  const devices = readDevices(clubConfig).filter((item) => item.token !== token);
+  const devices = readDevices(await rawConfig(shopId)).filter((item) => item.token !== token);
   devices.unshift({ barberId, token, platform: platform.slice(0, 20), updatedAt: new Date().toISOString() });
-  await db.update(settings).set({ clubConfig: sql`${settings.clubConfig} || ${JSON.stringify({ barberDevices: devices.slice(0, MAX_DEVICES) })}::jsonb` }).where(eq(settings.id, 1));
+  await db.update(shops).set({ clubConfig: sql`${shops.clubConfig} || ${JSON.stringify({ barberDevices: devices.slice(0, MAX_DEVICES) })}::jsonb` }).where(eq(shops.id, shopId));
   return true;
 }
 
@@ -45,9 +50,9 @@ async function accessToken(account: { client_email: string; private_key: string 
 }
 
 /** Sends a notification to every device of one barber. Does nothing while FCM is not configured. */
-export async function sendBarberPush(barberId: number, clubConfig: unknown, message: { title: string; body: string }) {
+export async function sendBarberPush(shopId: number, barberId: number, message: { title: string; body: string }) {
   if (!fcmReady()) return;
-  const targets = readDevices(clubConfig).filter((item) => item.barberId === barberId);
+  const targets = readDevices(await rawConfig(shopId)).filter((item) => item.barberId === barberId);
   if (!targets.length) return;
   try {
     const account = JSON.parse(process.env.FCM_SERVICE_ACCOUNT ?? "{}") as { project_id: string; client_email: string; private_key: string };
