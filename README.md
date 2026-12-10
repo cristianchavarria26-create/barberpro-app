@@ -1,12 +1,60 @@
-# BarberPro · Sitio de reservas para barberías
+# BarberPro · Plataforma de reservas para barberías
 
-Sitio web profesional para barberías y peluquerías, con reservas online, club de clientes con premios y
-panel de administración instalable como app. Todo el contenido (textos, colores, fotos, servicios,
-barberos, horarios, premios) se edita desde `/admin`: no hay nada fijo de un negocio en el código.
+Una sola plataforma para muchas barberías. Cada dueño **crea su barbería** en `/admin`, obtiene su página pública en
+**`/<su-slug>`** (por ejemplo `/barrio-barber-club`) y la maneja desde su panel. Sus barberos entran a su propia app
+(`/barbero` o el APK). Cristian, como super-admin, ve todas las barberías en `/super` y marca cada una como activa,
+en prueba o suspendida. **No hay pagos dentro de la plataforma**: la suscripción se cobra por fuera (transferencia o
+link de pago) y el abono de cada reserva se transfiere directo al barbero o al local.
+
+## Direcciones
+
+| Dirección | Para quién | Qué hay |
+| --- | --- | --- |
+| `/` | Todos | Landing de BarberPro: "Crea tu barbería" e "Ingresar". |
+| `/<slug>` | Clientes | La página de una barbería: servicios, equipo, reservas, club, galería, reseñas, asesor IA. Suspendida → "no disponible". Slug inexistente → 404. |
+| `/admin` | Dueños | Ingresar, **crear barbería** (nombre, barbería, correo + código de 6 dígitos, contraseña), olvidé mi contraseña. Panel general de su barbería y aviso si está suspendida. `/admin?crear=1` abre el registro. |
+| `/barbero` | Barberos | App del barbero (también dentro del APK). |
+| `/app` | APK | Primera pantalla de la app Android: "Soy barbero" / "Soy dueño". |
+| `/super` | Super-admin | Lista de barberías (dueño, barberos, reservas, última reserva) y su estado `active` / `trial` / `suspended`. |
+
+## Qué ve cada uno
+
+- **Dueño (`/admin`) = lo general de SU barbería:** datos del local y **abono general**, apariencia/paleta, textos, fotos y
+  galería, servicios y precios, club, asesor IA, avisos, reseñas, horario del local, cierres del local y el **equipo**
+  (agregar barberos con el correo con que crearán su cuenta, activo sí/no, **reiniciar su cuenta**). Resumen y
+  estadísticas solo con cifras; los avisos al dueño no llevan datos del cliente.
+- **Barbero (`/barbero` y APK) = lo suyo:**
+  - **Agenda**: hoy / próximas / anteriores (90 días), búsqueda por cliente, servicio o teléfono y filtro por estado
+    (confirmadas, asistió, no vino, canceladas, abono pendiente); llamar, WhatsApp con mensajes listos, comprobantes,
+    abono recibido, asistencia, cancelar.
+  - **Mis clientes**: todos los que reservaron con él (por teléfono): contacto, visitas, última y próxima visita,
+    faltas ("no vino"), total, **notas privadas** y botón de WhatsApp. Orden por recientes, más visitas o más faltas.
+  - **Horario** propio (o el del local) y días libres.
+  - **Mi abono**: usar el del local, **su propio monto** o **no pedir abono**. La página de reservas usa el abono de
+    cada barbero (con "cualquier barbero" muestra el mayor posible y la confirmación dice el real).
+  - **Perfil** (nombre, especialidad, foto, datos para transferirle), cifras del mes y cambio de contraseña.
+- **Cliente (`/<slug>`)**: reserva sin cuenta; abono por transferencia + pantallazo; club opcional con código por correo.
+
+## Seguridad y aislamiento
+
+- El `shop_id` **nunca** lo manda el navegador: las rutas públicas usan el slug (`?shop=` o `"shop"` en el cuerpo) y
+  rechazan barberías suspendidas (403); el panel lo saca de la sesión del dueño; la app del barbero, de su sesión firmada.
+- Dueños y barberos: contraseña scrypt (N=16384, r=8, p=1, sal propia), **5 intentos fallidos → bloqueo de 15 min**,
+  recuperación con **código de 6 dígitos** por correo (10 min, 5 intentos, máx. 5 por hora), límites por IP.
+- Barberos: solo pueden crear cuenta con el correo que el dueño agregó al equipo; un correo de barbero pertenece a
+  **una sola barbería en toda la plataforma**. Cambiar la contraseña, que el dueño reinicie la cuenta, cambie el correo
+  o desactive al barbero cierra todas sus sesiones.
+- `scripts/isolation-test.mjs` crea 2 barberías de prueba por la API, comprueba que A no afecta a B, que el dueño A no
+  puede leer ni escribir datos de B, que el barbero solo ve lo suyo y que una barbería suspendida no recibe reservas, y
+  luego las borra:
+
+  ```bash
+  BASE_URL=http://localhost:3000 DATABASE_URL=... node scripts/isolation-test.mjs
+  ```
 
 ## Qué incluye
 
-- **Reservas online** con abono opcional, pantallazo del pago, bloqueos de horario y calendario.
+- **Reservas online** con abono opcional por barbero, pantallazo del pago, bloqueos de horario y calendario.
 - **Club de clientes**: los clientes se unen gratis con su correo (código de 6 dígitos, sin contraseña),
   ven su tarjeta digital con premios a las N visitas, su historial de cortes, guardan su estilo preferido
   y reservan "su estilo de siempre" en un clic. Al reservar con sesión iniciada, la visita se suma sola.
@@ -15,8 +63,8 @@ barberos, horarios, premios) se edita desde `/admin`: no hay nada fijo de un neg
 - **WhatsApp**: botón flotante en el sitio, botón para escribir al local después de reservar, y
   mensajes ya escritos para confirmar, recordar o reprogramar desde cada reserva.
 - **Galería "Nuestros cortes"** administrable, reseñas moderadas, redes sociales.
-- **Portal de barberos** (`/barbero`) y **app Android "BarberPro Barberos"**: cada barbero ve su agenda,
-  marca asistencia, edita su perfil y su horario semanal, bloquea sus días libres y recibe avisos de reservas nuevas.
+- **App del barbero** (`/barbero`) y **app Android "BarberPro"**: agenda con filtros, Mis clientes, abono propio,
+  horario, días libres y avisos de reservas nuevas.
 - **Horario propio por barbero**: las horas disponibles respetan el horario de cada uno (o el del local si no tiene).
 - **Asesor de cortes con IA**: el cliente se saca una selfie y recibe 3 cortes sugeridos para reservar en un toque.
   La foto no se guarda.
@@ -32,7 +80,7 @@ barberos, horarios, premios) se edita desde `/admin`: no hay nada fijo de un neg
 | Variable | Obligatoria | Para qué |
 | --- | --- | --- |
 | `DATABASE_URL` | Sí | PostgreSQL. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Recomendada | Correos de reservas y los códigos del club. Sin ellas el club no puede enviar códigos. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Recomendada | Correos de reservas y **todos los códigos** (registro de dueños y barberos, contraseña olvidada, club). Sin ellas nadie puede crear cuenta. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` o `TWILIO_MESSAGING_SERVICE_SID` | No | SMS a clientes sin correo. |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (`mailto:...`) | No | Notificaciones push con el panel cerrado. Genéralas con `npx web-push generate-vapid-keys`. |
 | `SITE_URL` | No | Dominio propio para enlaces canónicos (si no, se usa el dominio de la visita). |
@@ -46,79 +94,36 @@ El aviso por WhatsApp con CallMeBot se configura desde el panel (pestaña **Avis
 ```bash
 npm ci
 npm run dev          # http://localhost:3000
-npm run typecheck && npm run lint
+npm run typecheck && npm run lint && npm run build
 ```
 
-La base de datos se prepara sola al primer arranque (ver `docs/DATABASE.md`).
+Las tablas `bp_` se crean solas al primer arranque (ver `docs/DATABASE.md`).
 
-## Qué ve cada uno
+## App Android "BarberPro" (`/mobile`)
 
-- **Panel del dueño (`/admin`) = lo general:** datos del local, apariencia/paleta, textos, fotos y galería, servicios y
-  precios, club, asesor IA, avisos, reseñas, horario del local, **cierres del local** y el **equipo** (agregar o quitar
-  barberos, el correo con que cada uno puede crear su cuenta, activo sí/no, reiniciar su cuenta). La pestaña
-  **Resumen** muestra solo cifras (hoy, 7 días, por barbero, abonos por revisar) y las últimas reservas en una línea
-  ("Nueva reserva con Matías, jue 10 dic 16:00"), sin datos de clientes. **Estadísticas** suma totales por barbero.
-  Los avisos al dueño (en el panel, push y WhatsApp CallMeBot) también son un resumen sin nombre ni teléfono del cliente.
-- **App del barbero (`/barbero` y el APK) = lo individual:** su agenda con los datos y el contacto de cada cliente
-  (llamar, WhatsApp con mensajes listos para confirmar/recordar/reprogramar), revisión de comprobantes y abono
-  recibido, asistencia, cancelar, su horario semanal, sus días libres, su perfil (nombre, especialidad, foto, datos
-  para el abono), sus cifras del mes y avisos de reservas nuevas.
+App Capacitor 7 (`cl.barberpro.barberos`, nombre visible "BarberPro") para **dueños y barberos**. Abre `/app` del
+servidor: "Soy barbero" lleva a `/barbero?app=1` (agenda, clientes, abono y **notificaciones** de reservas nuevas:
+cada minuto con la app abierta, ~15 min en segundo plano) y "Soy dueño" al panel `/admin`. Los clientes usan solo la web.
 
-## Cuentas de barberos (correo + contraseña)
+- **Dirección del servidor**: `plugins.BarberPro.serverUrl` en `mobile/capacitor.config.json`
+  (`https://barberpro-app-omega.vercel.app`, producción). Mientras producción no tenga esta versión, la app dice
+  "BarberPro aún no disponible"; se puede cambiar la dirección en sus ajustes.
+- **Descargar el APK**: GitHub → **Actions** → "Android · BarberPro Barberos (APK)" → última ejecución verde →
+  **Artifacts** → `BarberPro-Barberos-APK`. Se genera con cada push a `pro-v2` o a mano (**Run workflow**). Es un APK de
+  prueba (debug); para Google Play hace falta firmarlo.
+- **Compilar localmente** (Node 22, Java 21, Android SDK): `cd mobile && npm ci && npm run android:add && npm run android:debug`.
+- **Push nativo (opcional, Firebase)**: preparado pero apagado (`FCM_SERVICE_ACCOUNT` + `google-services.json`).
+- **Para publicar el panel del dueño en el teléfono** sin APK también sirve instalar `/admin` como app desde el navegador.
 
-1. En el panel, pestaña **Equipo**, agrega al barbero con su **nombre y correo** y copia la invitación.
-2. En la app (o `/barbero`), el barbero toca **Crear cuenta**: nombre, ese correo y una contraseña (mínimo 8, repetida).
-   Solo funciona si el correo coincide (sin importar mayúsculas) con un barbero activo del equipo que aún no tenga
-   cuenta; si no, ve "Pide al dueño que agregue tu correo en el equipo". Se le envía un **código de 6 números** al
-   correo (una sola vez, se necesitan las variables SMTP) y con él queda creada la cuenta.
-3. Después entra con **Ingresar** (correo + contraseña). **Olvidé mi contraseña** envía un código y permite elegir una
-   nueva. En **Perfil** puede cambiar su contraseña.
-4. Seguridad: scrypt (`node:crypto`, N=16384, r=8, p=1) con sal propia y comparación en tiempo constante; 5 intentos
-   fallidos bloquean la cuenta 15 minutos (y hay límite por IP). La sesión (cookie `httpOnly` en la web, `Bearer` en la
-   app) lleva una versión de contraseña: cambiarla, que el dueño **reinicie la cuenta**, cambie el correo, desactive o
-   quite al barbero cierra todas sus sesiones.
-5. El dueño nunca ve la contraseña: solo "Cuenta creada / Sin cuenta aún" y el botón **Reiniciar su cuenta**.
+## API
 
-**Cómo se guarda (sin tablas ni columnas nuevas):** las cuentas van en `settings.club_config.barberAccounts`
-(por id de barbero). `getSettings()` quita esa clave, así que ningún sitio, panel ni API que envíe la configuración
-puede filtrarla; solo `src/lib/barber-auth.ts` la lee, con su propia consulta, y cada escritura toca solo la entrada de
-ese barbero en una sentencia SQL. Los códigos usan `club_login_codes` con una clave propia por propósito
-(crear cuenta / recuperar). El horario va en `barbers.schedule` y los días libres en `blocks`.
-
-API para la app (también sirve para otras integraciones):
-
-- `GET /api/barbero` → `{ portal: "barberpro-barberos" }` (para comprobar que el sitio tiene portal).
-- `GET /api/barbero/poll?after=<id>` o `?since=<fecha ISO>` con `Authorization: Bearer <token>` →
-  reservas nuevas del barbero `{ bookings, latestId, now }`.
-
-## App Android "BarberPro Barberos" (`/mobile`)
-
-App Capacitor 7 (`cl.barberpro.barberos`) que muestra el portal `/barbero` del sitio y convierte cada reserva nueva en
-una **notificación del teléfono**: "Nueva reserva: Juan, Corte clásico, jue 10 dic 16:00".
-
-- Con la app abierta revisa cada minuto; cerrada, Android la deja revisar más o menos **cada 15 minutos**
-  (`@capacitor/background-runner`). Algunos teléfonos atrasan estas revisiones para ahorrar batería: en ese caso,
-  quitar la optimización de batería para la app.
-- **Dirección del sitio**: por defecto `plugins.BarberPro.serverUrl` en `mobile/capacitor.config.json`
-  (`https://barberpro-app-omega.vercel.app`). El barbero puede cambiarla en **Ajustes de la app** (botón de engranaje
-  en el portal, o en la pantalla de error). Si el sitio todavía no tiene el portal (por ejemplo, producción antes de
-  publicar esta versión), la app lo explica y permite reintentar o cambiar la dirección.
-- **Descargar el APK**: en GitHub → **Actions** → "Android · BarberPro Barberos (APK)" → la última ejecución verde →
-  **Artifacts** → `BarberPro-Barberos-APK` (zip con el `.apk`). Se genera solo con cada push a `pro-v2`
-  y también se puede lanzar a mano (**Run workflow**). Para instalarlo en el teléfono hay que permitir
-  "instalar apps de origen desconocido". Es un APK de prueba (debug), no firmado para Google Play.
-- **Compilar en tu computador** (Node 22, Java 21, Android SDK):
-
-  ```bash
-  cd mobile
-  npm ci
-  npm run android:add      # solo la primera vez: crea mobile/android, íconos y permisos
-  npm run android:debug    # genera android/app/build/outputs/apk/debug/app-debug.apk
-  ```
-
-- **Push nativo (opcional, Firebase):** el código está listo pero apagado. Para activarlo: crear un proyecto Firebase,
-  agregar `@capacitor/push-notifications`, poner `google-services.json` en `mobile/android/app/`, poner `fcm: true` en
-  `www/config.js` (vía `scripts/sync-config.mjs`) y definir `FCM_SERVICE_ACCOUNT` en el sitio.
+- Públicas (por barbería): `GET /api/availability?shop=<slug>&…`, `POST /api/appointments` (`shop`),
+  `POST /api/appointments/receipt` (form `shop`), `GET|POST /api/club` (`?shop=` / `shop`), `POST /api/reviews` (`shop`).
+- Dueños: `POST /api/admin` (`login`, `signupStart`, `signupFinish`, `resetStart`, `resetFinish`, `state`, … con `token`),
+  `POST /api/admin/upload`.
+- Barberos: `POST /api/barbero` (`signupStart/Finish`, `login`, `resetStart/Finish`, `state`, `saveDeposit`, `clients`,
+  `saveClientNote`, …), `GET /api/barbero/poll?after=<id>` con `Authorization: Bearer <token>`.
+- Super-admin: `POST /api/super` (`list`, `setPlan` con `shopId` y `status`).
 
 ## Asesor de cortes con IA
 
@@ -131,6 +136,6 @@ barbero).
 
 - **La foto no se guarda**: no pasa por el servidor del sitio ni por la base de datos.
 - Se activa/desactiva y se cambia la dirección del servicio en el panel, pestaña **Club** (se guarda en
-  `settings.club_config.aiAdvisor = { enabled, endpoint }`). Por defecto está activo con
+  `bp_shops.club_config.aiAdvisor = { enabled, endpoint }`). Por defecto está activo con
   `https://evucdrymkahnkfkjmvnh.supabase.co/functions/v1/corte-ia`.
-- Las notas de las reservas se guardan en `settings.club_config.bookingNotes` (no se agregan columnas).
+- La nota del corte sugerido se guarda en la reserva (`bp_appointments.note`) y la ve el barbero en su app.
