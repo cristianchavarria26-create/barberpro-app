@@ -217,7 +217,56 @@ export const BP_SCHEMA: string[] = [
   )`,
   `create unique index if not exists bp_payments_mp_ref_key on bp_payments (mp_ref) where mp_ref is not null`,
   `create index if not exists bp_payments_shop_idx on bp_payments (shop_id, paid_at desc)`,
+  // Each shop's own Mercado Pago account, for deposits ("abonos") that go straight to the shop. The access
+  // token is stored encrypted (AES-256-GCM, lib/secret-box) and is never sent back to a browser.
+  `create table if not exists bp_shop_mp (
+    shop_id integer primary key references bp_shops(id) on delete cascade,
+    token_enc text not null,
+    public_key varchar(120) not null default '',
+    mp_user_id varchar(40) not null default '',
+    nickname varchar(120) not null default '',
+    live boolean not null default true,
+    mode varchar(12) not null default 'both',
+    connected_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  // Deposits paid with Mercado Pago (Checkout Pro), one row per checkout started and the payment it ended in.
+  `create table if not exists bp_deposit_payments (
+    id serial primary key,
+    shop_id integer not null references bp_shops(id) on delete cascade,
+    appointment_id integer not null references bp_appointments(id) on delete cascade,
+    preference_id varchar(80),
+    mp_payment_id varchar(40),
+    mp_user_id varchar(40) not null default '',
+    status varchar(20) not null default 'created',
+    amount integer not null default 0,
+    paid_at timestamptz,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+  )`,
+  `create unique index if not exists bp_deposit_payments_mp_key on bp_deposit_payments (mp_payment_id) where mp_payment_id is not null`,
+  `create index if not exists bp_deposit_payments_appt_idx on bp_deposit_payments (shop_id, appointment_id)`,
+  // Phones of each barber that receive native push (Firebase Cloud Messaging) from the Android app.
+  `create table if not exists bp_barber_devices (
+    id serial primary key,
+    shop_id integer not null references bp_shops(id) on delete cascade,
+    barber_id integer not null references bp_barbers(id) on delete cascade,
+    token varchar(512) not null,
+    platform varchar(20) not null default 'android',
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint bp_barber_devices_token_key unique (token)
+  )`,
+  `create index if not exists bp_barber_devices_barber_idx on bp_barber_devices (shop_id, barber_id)`,
+  // When a barber sent the WhatsApp confirmation of a reservation (pressed "Confirmar por WhatsApp").
+  `create table if not exists bp_booking_confirmations (
+    appointment_id integer primary key references bp_appointments(id) on delete cascade,
+    shop_id integer not null references bp_shops(id) on delete cascade,
+    barber_id integer not null,
+    channel varchar(20) not null default 'whatsapp',
+    confirmed_at timestamptz not null default now()
+  )`,
 ];
 
 /** Tables the platform needs; when all exist the start-up check does nothing more. */
-export const BP_TABLES = ["bp_owners", "bp_owner_sessions", "bp_shops", "bp_services", "bp_barbers", "bp_barber_accounts", "bp_club_members", "bp_appointments", "bp_images", "bp_reviews", "bp_blocks", "bp_login_codes", "bp_club_sessions", "bp_client_notes", "bp_subscriptions", "bp_payments"];
+export const BP_TABLES = ["bp_owners", "bp_owner_sessions", "bp_shops", "bp_services", "bp_barbers", "bp_barber_accounts", "bp_club_members", "bp_appointments", "bp_images", "bp_reviews", "bp_blocks", "bp_login_codes", "bp_club_sessions", "bp_client_notes", "bp_subscriptions", "bp_payments", "bp_shop_mp", "bp_deposit_payments", "bp_barber_devices", "bp_booking_confirmations"];

@@ -18,6 +18,8 @@ export type SiteSettings = {
   theme: Record<string, unknown>;
   /** Server only: stripped before the settings reach the public page. */
   clubConfig?: Record<string, unknown>;
+  /** Public page only: the deposit can be paid with the shop's own Mercado Pago ("mp" only, or "both" with transfer). */
+  mpDeposit?: "mp" | "both" | null;
   /** Admin panel only: the gallery, social links and alerts read out of clubConfig. */
   siteConfig?: Record<string, unknown>;
 };

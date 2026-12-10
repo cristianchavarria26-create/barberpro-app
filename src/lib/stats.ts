@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers } from "@/db/schema";
 import { addDays } from "@/lib/booking";
+import { depositMpPaidSql } from "@/lib/shop-mp";
 
 export type MonthStats = {
   month: string;
@@ -93,6 +94,7 @@ export async function shopOverview(shopId: number, today: string) {
         upcoming: sql<number>`count(*)::int`,
         receiptsToReview: sql<number>`(count(*) filter (where ${appointments.depositAmount} > 0 and not ${appointments.depositPaid} and ${appointments.receiptImageId} is not null))::int`,
         depositsWaiting: sql<number>`(count(*) filter (where ${appointments.depositAmount} > 0 and not ${appointments.depositPaid} and ${appointments.receiptImageId} is null))::int`,
+        depositsMp: sql<number>`(count(*) filter (where ${appointments.depositAmount} > 0 and ${depositMpPaidSql}))::int`,
       })
       .from(appointments)
       .where(and(eq(appointments.shopId, shopId), gte(appointments.appointmentDate, today), ne(appointments.status, "cancelled"))),
@@ -107,7 +109,7 @@ export async function shopOverview(shopId: number, today: string) {
       .where(and(eq(appointments.shopId, shopId), gte(appointments.appointmentDate, today), ne(appointments.status, "cancelled")))
       .groupBy(appointments.barberId),
     db
-      .select({ id: appointments.id, barberName: appointments.barberName, serviceName: appointments.serviceName, date: appointments.appointmentDate, time: appointments.appointmentTime, status: appointments.status, createdAt: appointments.createdAt })
+      .select({ id: appointments.id, barberName: appointments.barberName, serviceName: appointments.serviceName, date: appointments.appointmentDate, time: appointments.appointmentTime, status: appointments.status, createdAt: appointments.createdAt, depositAmount: appointments.depositAmount, depositPaid: appointments.depositPaid, hasReceipt: sql<boolean>`${appointments.receiptImageId} is not null`, depositMp: depositMpPaidSql })
       .from(appointments)
       .where(eq(appointments.shopId, shopId))
       .orderBy(desc(appointments.id))

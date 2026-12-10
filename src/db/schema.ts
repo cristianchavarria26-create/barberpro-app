@@ -311,3 +311,65 @@ export const payments = pgTable(
     index("bp_payments_shop_idx").on(table.shopId, table.paidAt),
   ],
 );
+
+/** Each shop's own Mercado Pago account for deposits. token_enc is AES-256-GCM (lib/secret-box); never sent to a browser. */
+export const shopMp = pgTable("bp_shop_mp", {
+  shopId: integer("shop_id").primaryKey().references(() => shops.id, { onDelete: "cascade" }),
+  tokenEnc: text("token_enc").notNull(),
+  publicKey: varchar("public_key", { length: 120 }).notNull().default(""),
+  mpUserId: varchar("mp_user_id", { length: 40 }).notNull().default(""),
+  nickname: varchar("nickname", { length: 120 }).notNull().default(""),
+  // false when the token is a TEST- token (sandbox).
+  live: boolean("live").notNull().default(true),
+  // "mp" = deposits only by Mercado Pago; "both" = Mercado Pago or transfer + receipt.
+  mode: varchar("mode", { length: 12 }).notNull().default("both"),
+  connectedAt: timestamp("connected_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Deposits paid (or started) with Mercado Pago Checkout Pro, in the shop's own account. */
+export const depositPayments = pgTable(
+  "bp_deposit_payments",
+  {
+    id: serial("id").primaryKey(),
+    shopId: integer("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
+    appointmentId: integer("appointment_id").notNull().references(() => appointments.id, { onDelete: "cascade" }),
+    preferenceId: varchar("preference_id", { length: 80 }),
+    mpPaymentId: varchar("mp_payment_id", { length: 40 }),
+    mpUserId: varchar("mp_user_id", { length: 40 }).notNull().default(""),
+    // created | approved | rejected | pending | refunded
+    status: varchar("status", { length: 20 }).notNull().default("created"),
+    amount: integer("amount").notNull().default(0),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("bp_deposit_payments_mp_key").on(table.mpPaymentId).where(sql`${table.mpPaymentId} is not null`),
+    index("bp_deposit_payments_appt_idx").on(table.shopId, table.appointmentId),
+  ],
+);
+
+/** Android devices of each barber that receive native push (FCM). */
+export const barberDevices = pgTable(
+  "bp_barber_devices",
+  {
+    id: serial("id").primaryKey(),
+    shopId: integer("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
+    barberId: integer("barber_id").notNull().references(() => barbers.id, { onDelete: "cascade" }),
+    token: varchar("token", { length: 512 }).notNull().unique("bp_barber_devices_token_key"),
+    platform: varchar("platform", { length: 20 }).notNull().default("android"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("bp_barber_devices_barber_idx").on(table.shopId, table.barberId)],
+);
+
+/** The barber sent the reservation's confirmation to the client by WhatsApp. */
+export const bookingConfirmations = pgTable("bp_booking_confirmations", {
+  appointmentId: integer("appointment_id").primaryKey().references(() => appointments.id, { onDelete: "cascade" }),
+  shopId: integer("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
+  barberId: integer("barber_id").notNull(),
+  channel: varchar("channel", { length: 20 }).notNull().default("whatsapp"),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }).defaultNow().notNull(),
+});

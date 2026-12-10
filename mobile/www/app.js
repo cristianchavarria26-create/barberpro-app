@@ -2,8 +2,10 @@
 // It opens the BarberPro chooser (/app: "Soy barbero" / "Soy dueño") full screen, lets the user change
 // the platform address,
 // and turns new reservations into notifications: every minute while the app is open, and about every
-// 15 minutes in the background through @capacitor/background-runner. Native push (Firebase Cloud
-// Messaging) is prepared but only starts if the app is built with Firebase (see registerNativePush).
+// 15 minutes in the background through @capacitor/background-runner. With Firebase (google-services.json
+// in the build and FIREBASE_SERVICE_ACCOUNT on the site) each new reservation also arrives as a native
+// push notification at the top of the phone, even with the app closed (see registerNativePush).
+// It also opens WhatsApp for the portal ("Confirmar por WhatsApp"), since links cannot leave the frame.
 (function () {
   "use strict";
   var config = window.BARBERPRO_CONFIG || {};
@@ -16,7 +18,7 @@
   var isNative = Boolean(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { url: DEFAULT_URL, token: "", latestId: 0, timer: null };
+  var state = { url: DEFAULT_URL, token: "", latestId: 0, timer: null, push: false, pushToken: "" };
 
   // ——— Storage (Capacitor Preferences, falling back to localStorage in a browser) ———
   function getPref(key) {
@@ -105,7 +107,7 @@
   function refreshNotifyStatus() {
     notifyPermission().then(function (value) {
       $("notify-status").textContent =
-        value === "granted" ? (state.token ? "Activados: te avisaremos de cada reserva nueva." : "Permiso dado. Entra al portal con tu correo para empezar a recibir avisos.")
+        value === "granted" ? (state.token ? (state.push ? "Activados con notificaciones push: te llegan al instante, aunque la app esté cerrada." : "Activados: te avisaremos de cada reserva nueva.") : "Permiso dado. Entra al portal con tu correo para empezar a recibir avisos.")
         : value === "unavailable" ? "Los avisos solo funcionan en la app instalada en Android."
         : "Desactivados. Toca «Activar avisos» y acepta el permiso.";
     });
@@ -122,7 +124,7 @@
   /** Hands address, session and last reservation seen to the background runner. */
   function configureRunner(reset) {
     if (!P.BackgroundRunner) return;
-    P.BackgroundRunner.dispatchEvent({ label: RUNNER, event: "configure", details: { url: state.url, token: state.token, latestId: state.latestId, reset: Boolean(reset) } }).catch(function () { /* runner missing */ });
+    P.BackgroundRunner.dispatchEvent({ label: RUNNER, event: "configure", details: { url: state.url, token: state.token, latestId: state.latestId, reset: Boolean(reset), push: state.push } }).catch(function () { /* runner missing */ });
   }
 
   function pollNow() {
@@ -135,7 +137,8 @@
       .then(function (data) {
         if (!data || !data.ok) return;
         var latest = Number(data.latestId || 0);
-        if (state.latestId > 0) showNotifications(data.bookings || []);
+        // With native push working, Firebase already announced these reservations.
+        if (state.latestId > 0 && !state.push) showNotifications(data.bookings || []);
         if (latest > state.latestId) {
           state.latestId = latest;
           setPref("latestId", latest);
@@ -166,22 +169,71 @@
     startPolling();
   }
   function signedOut() {
+    unregisterNativePush();
     state.token = "";
     setPref("token", "");
     configureRunner(false);
     stopPolling();
   }
 
-  // ——— Native push (FCM), ready but optional ———
-  // Works only when the app is built with @capacitor/push-notifications and a google-services.json
-  // from the owner's Firebase project, and the site has FCM_SERVICE_ACCOUNT. Without them it does nothing.
+  // ——— Native push (Firebase Cloud Messaging) ———
+  // Only when the app was built with google-services.json (config.fcm, set by scripts/sync-config.mjs).
+  // Without it nothing here runs: Push.register() would fail with no Firebase project.
+  var pushListeners = false;
+  function setPush(active) {
+    if (state.push === active) return;
+    state.push = active;
+    setPref("push", active ? "1" : "");
+    configureRunner(false);
+    refreshNotifyStatus();
+  }
   function registerNativePush() {
     var Push = P.PushNotifications;
-    if (!Push || !config.fcm) return;
-    Push.addListener("registration", function (token) {
-      fetch(state.url + "/api/barbero", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.token }, body: JSON.stringify({ action: "registerDevice", token: token.value, platform: "android" }) }).catch(function () {});
-    });
-    Push.requestPermissions().then(function (r) { if (r.receive === "granted") Push.register(); }).catch(function () {});
+    if (!Push || !config.fcm || !state.token) return;
+    if (!pushListeners) {
+      pushListeners = true;
+      Push.addListener("registration", function (token) {
+        state.pushToken = token.value;
+        setPref("pushToken", token.value);
+        fetch(state.url + "/api/barbero", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.token }, body: JSON.stringify({ action: "registerDevice", token: token.value, platform: "android" }) })
+          .then(function (response) { return response.ok ? response.json() : null; })
+          .then(function (data) { setPush(Boolean(data && data.ok && data.push)); })
+          .catch(function () { /* offline: the next sign-in registers again */ });
+      });
+      Push.addListener("registrationError", function () { setPush(false); });
+      // In the foreground Android does not show the push itself: show it as a local notification.
+      Push.addListener("pushNotificationReceived", function (notification) {
+        if (!P.LocalNotifications) return;
+        var id = Number((notification.data && notification.data.bookingId) || Date.now() % 2000000000) % 2000000000;
+        P.LocalNotifications.schedule({ notifications: [{ id: id, title: notification.title || "Nueva reserva", body: notification.body || "", autoCancel: true }] }).catch(function () {});
+      });
+      Push.addListener("pushNotificationActionPerformed", function () { openPortal(); });
+    }
+    var channel = Push.createChannel
+      ? Push.createChannel({ id: "reservas", name: "Reservas nuevas", description: "Avisos de reservas nuevas y abonos", importance: 5, visibility: 1, vibration: true }).catch(function () {})
+      : Promise.resolve();
+    channel
+      .then(function () { return Push.requestPermissions(); })
+      .then(function (r) { if (r.receive === "granted") return Push.register(); setPush(false); })
+      .catch(function () { setPush(false); });
+  }
+  function unregisterNativePush() {
+    if (!state.pushToken || !state.token) { setPush(false); return; }
+    fetch(state.url + "/api/barbero", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.token }, body: JSON.stringify({ action: "unregisterDevice", token: state.pushToken }) }).catch(function () {});
+    setPush(false);
+  }
+
+  // ——— Links that must open outside the app (WhatsApp) ———
+  var EXTERNAL_HOSTS = ["wa.me", "api.whatsapp.com", "web.whatsapp.com"];
+  function openExternal(url, replyTo) {
+    var parsed;
+    try { parsed = new URL(url); } catch (e) { return; }
+    if (parsed.protocol !== "https:" || EXTERNAL_HOSTS.indexOf(parsed.hostname) < 0) return;
+    var opened = P.AppLauncher ? P.AppLauncher.openUrl({ url: parsed.toString() }) : Promise.resolve(window.open(parsed.toString(), "_system"));
+    Promise.resolve(opened).catch(function () { window.open(parsed.toString(), "_system"); });
+    if (replyTo) {
+      try { replyTo.source.postMessage({ source: "barberpro-shell", type: "opened" }, replyTo.origin); } catch (e) { /* frame gone */ }
+    }
   }
 
   // ——— Messages from the portal (only from the configured site) ———
@@ -192,6 +244,7 @@
     if (event.data.type === "session") signedIn(String(event.data.token || ""), Number(event.data.latestId || 0));
     else if (event.data.type === "logout") signedOut();
     else if (event.data.type === "openSettings") openSettings();
+    else if (event.data.type === "openExternal") openExternal(String(event.data.url || ""), event);
   });
 
   // ——— Settings ———
@@ -246,11 +299,14 @@
     });
   }
 
-  Promise.all([getPref("serverUrl"), getPref("token"), getPref("latestId")]).then(function (values) {
+  Promise.all([getPref("serverUrl"), getPref("token"), getPref("latestId"), getPref("push"), getPref("pushToken")]).then(function (values) {
     state.url = cleanUrl(values[0]) || DEFAULT_URL;
     state.token = values[1] || "";
     state.latestId = Number(values[2] || 0);
-    if (state.token) { configureRunner(false); startPolling(); }
+    state.push = values[3] === "1" && Boolean(config.fcm);
+    state.pushToken = values[4] || "";
+    // Firebase can renew the device token: registering again on every start keeps the site up to date.
+    if (state.token) { configureRunner(false); startPolling(); registerNativePush(); }
     openPortal();
   });
 

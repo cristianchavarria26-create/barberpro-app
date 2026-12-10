@@ -11,6 +11,10 @@ import { fill } from "@/lib/texts";
 type Booking = {
   id: number; serviceName: string; date: string; time: string; duration: number; price: number; depositAmount: number; depositPaid: boolean;
   status: string; customerName: string; customerPhone: string; customerEmail: string | null; hasReceipt: boolean; club: boolean; note: string; createdAt: string;
+  /** Deposit paid with the shop's Mercado Pago (checked with Mercado Pago). */
+  depositMp?: boolean;
+  /** When the WhatsApp confirmation was sent from this app ("YYYY-MM-DDTHH:MM", Chile time), or null. */
+  waConfirmedAt?: string | null;
 };
 type TimeOff = { id: number; barberId: number | null; startDate: string; endDate: string; startTime: string | null; endTime: string | null; reason: string; own: boolean };
 type Profile = { id: number; name: string; role: string; photo: string; email: string; paymentInstructions: string; schedule: DaySchedule[] | null; depositAmount: number | null };
@@ -64,11 +68,50 @@ async function call(action: string, payload: Record<string, unknown> = {}): Prom
   }
 }
 
-function waLink(phone: string, text: string) {
+/** The client's number for WhatsApp, in Chile's +56 format (also old 8-digit mobiles), or "" when it cannot be read. */
+function waNumber(phone: string) {
   const mobile = toMobile(phone);
-  if (!mobile) return "";
-  // In the app a whatsapp: link opens WhatsApp directly instead of a page inside the frame.
-  return appMode() ? `whatsapp://send?phone=${mobile.slice(1)}&text=${encodeURIComponent(text)}` : `https://wa.me/${mobile.slice(1)}?text=${encodeURIComponent(text)}`;
+  if (mobile) return mobile.slice(1);
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length === 8) return `569${digits}`;
+  if (digits.length === 10 && digits.startsWith("09")) return `56${digits.slice(1)}`;
+  return "";
+}
+
+/** The ready-made message without the sentence that mentions the address when the shop has none. */
+function waText(template: string, values: Record<string, string>) {
+  const text = values.direccion ? template : template.replace(/[^.!?\n]*\{direccion\}[^.!?\n]*[.!?]?/g, "");
+  return fill(text, values).replace(/[ \t]{2,}/g, " ").trim();
+}
+
+function waLink(phone: string, text: string) {
+  const number = waNumber(phone);
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(text)}` : "";
+}
+
+/**
+ * Opens a link outside the portal. In the Android app the portal is inside a frame: the app shell opens
+ * WhatsApp itself (and answers "opened"); an older app that does not answer gets the whatsapp: link.
+ * On the web it opens in a new tab.
+ */
+function openExternal(url: string) {
+  if (!appMode() || window.parent === window) {
+    window.open(url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  let answered = false;
+  const onAnswer = (event: MessageEvent) => {
+    if (APP_ORIGINS.includes(event.origin) && event.data?.source === "barberpro-shell" && event.data.type === "opened") answered = true;
+  };
+  window.addEventListener("message", onAnswer);
+  tellApp({ type: "openExternal", url });
+  window.setTimeout(() => {
+    window.removeEventListener("message", onAnswer);
+    if (answered) return;
+    const parsed = new URL(url);
+    const phone = parsed.pathname.replace(/\D/g, "");
+    window.location.href = `whatsapp://send?phone=${phone}&text=${encodeURIComponent(parsed.searchParams.get("text") ?? "")}`;
+  }, 900);
 }
 
 type Mode = "login" | "signup" | "forgot";
@@ -188,13 +231,12 @@ function Auth({ onDone }: { onDone: (data: Data) => void }) {
   );
 }
 
-function BookingCard({ item, today, shop, barber, templates, busy, onStatus, onDeposit, onReceipt }: { item: Booking; today: string; shop: string; barber: string; templates: WaTemplates; busy: boolean; onStatus: (id: number, status: string, confirm?: string) => void; onDeposit: (id: number, paid: boolean) => void; onReceipt: (item: Booking) => void }) {
+function BookingCard({ item, today, shop, barber, templates, busy, onStatus, onDeposit, onReceipt, onWhatsApp }: { item: Booking; today: string; shop: string; barber: string; templates: WaTemplates; busy: boolean; onStatus: (id: number, status: string, confirm?: string) => void; onDeposit: (id: number, paid: boolean) => void; onReceipt: (item: Booking) => void; onWhatsApp: (item: Booking, url: string, confirm: boolean) => void }) {
   const first = item.customerName.split(" ")[0];
   const values = { nombre: first, fecha: formatDate(item.date), hora: item.time, barbero: barber, servicio: item.serviceName, direccion: templates.address, marca: shop, reserva: String(item.id).padStart(4, "0") };
-  const wa = waLink(item.customerPhone, fill(templates.confirm, values));
-  const remind = waLink(item.customerPhone, fill(templates.remind, values));
-  const reschedule = waLink(item.customerPhone, fill(templates.reschedule, values));
-  const target = appMode() ? undefined : "_blank";
+  const wa = waLink(item.customerPhone, waText(templates.confirm, values));
+  const remind = waLink(item.customerPhone, waText(templates.remind, values));
+  const reschedule = waLink(item.customerPhone, waText(templates.reschedule, values));
   const past = item.date <= today;
   const cancelled = item.status === "cancelled";
   return (
@@ -209,16 +251,18 @@ function BookingCard({ item, today, shop, barber, templates, busy, onStatus, onD
         {item.note && <p className="bp-note"><Scissors size={12} /> {item.note}</p>}
         {item.depositAmount > 0 && !cancelled && (
           <p className="bp-deposit">
-            Abono {formatPrice(item.depositAmount)}: {item.depositPaid ? <b className="ok">recibido</b> : item.hasReceipt ? <b className="review">comprobante por revisar</b> : <b className="due">pendiente</b>}
+            Abono {formatPrice(item.depositAmount)}: {item.depositMp ? <b className="ok">pagado con Mercado Pago</b> : item.depositPaid ? <b className="ok">recibido</b> : item.hasReceipt ? <b className="review">comprobante por revisar</b> : <b className="due">pendiente</b>}
             {item.hasReceipt && <button type="button" className="bp-link" onClick={() => onReceipt(item)}>Ver comprobante</button>}
           </p>
         )}
+        {!cancelled && item.waConfirmedAt && <p className="bp-wa-sent"><Check size={12} /> Confirmación enviada por WhatsApp · {formatDate(item.waConfirmedAt.slice(0, 10), { day: "numeric", month: "short" })} {item.waConfirmedAt.slice(11, 16)}</p>}
+        {!cancelled && !wa && <p className="bp-note">El teléfono del cliente no parece un celular chileno: no podemos abrir WhatsApp.</p>}
         {!cancelled && (
           <div className="bp-actions">
             <a className="bp-btn small" href={`tel:${item.customerPhone.replace(/[^\d+]/g, "")}`}><Phone size={14} /> Llamar</a>
-            {wa && <a className="bp-btn small wa" href={wa} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> Confirmar</a>}
-            {remind && !past && <a className="bp-btn small wa" href={remind} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> Recordar</a>}
-            {reschedule && !past && <a className="bp-btn small wa" href={reschedule} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> Reprogramar</a>}
+            {wa && item.date >= today && <button type="button" className="bp-btn small wa" onClick={() => onWhatsApp(item, wa, true)}><WhatsAppIcon size={14} /> {item.waConfirmedAt ? "Confirmar de nuevo" : "Confirmar por WhatsApp"}</button>}
+            {remind && !past && <button type="button" className="bp-btn small wa" onClick={() => onWhatsApp(item, remind, false)}><WhatsAppIcon size={14} /> Recordar</button>}
+            {reschedule && !past && <button type="button" className="bp-btn small wa" onClick={() => onWhatsApp(item, reschedule, false)}><WhatsAppIcon size={14} /> Reprogramar</button>}
             {past && item.status !== "attended" && <button type="button" className="bp-btn small" disabled={busy} onClick={() => onStatus(item.id, "attended")}><Check size={14} /> Asistió</button>}
             {past && item.status !== "no_show" && <button type="button" className="bp-btn small" disabled={busy} onClick={() => onStatus(item.id, "no_show")}><X size={14} /> No vino</button>}
             {item.status !== "confirmed" && <button type="button" className="bp-btn small" disabled={busy} onClick={() => onStatus(item.id, "confirmed")}>Deshacer</button>}
@@ -231,7 +275,7 @@ function BookingCard({ item, today, shop, barber, templates, busy, onStatus, onD
   );
 }
 
-function Agenda({ data, busy, act, onReceipt, shop, templates }: { data: Data; busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string) => void; onReceipt: (item: Booking) => void; shop: string; templates: WaTemplates }) {
+function Agenda({ data, busy, act, onReceipt, onWhatsApp, shop, templates }: { data: Data; busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string) => void; onReceipt: (item: Booking) => void; onWhatsApp: (item: Booking, url: string, confirm: boolean) => void; shop: string; templates: WaTemplates }) {
   const [view, setView] = useState<"today" | "upcoming" | "past">("today");
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
@@ -278,7 +322,7 @@ function Agenda({ data, busy, act, onReceipt, shop, templates }: { data: Data; b
       {groups.map(([date, items]) => (
         <div key={date} className="bp-day">
           {view !== "today" && <h2 className="bp-day-title">{formatDate(date)}</h2>}
-          {items.map((item) => <BookingCard key={item.id} item={item} today={today} shop={shop} barber={data.profile.name} templates={templates} busy={busy} onStatus={onStatus} onDeposit={(id, paid) => act("setDepositPaid", { id, paid }, paid ? "Abono marcado como recibido." : "Abono marcado como pendiente.")} onReceipt={onReceipt} />)}
+          {items.map((item) => <BookingCard key={item.id} item={item} today={today} shop={shop} barber={data.profile.name} templates={templates} busy={busy} onStatus={onStatus} onDeposit={(id, paid) => act("setDepositPaid", { id, paid }, paid ? "Abono marcado como recibido." : "Abono marcado como pendiente.")} onReceipt={onReceipt} onWhatsApp={onWhatsApp} />)}
         </div>
       ))}
     </section>
@@ -403,7 +447,6 @@ function ClientCard({ client, busy, onSave, templates, shop, barber }: { client:
   const [open, setOpen] = useState(false);
   const first = client.name.split(" ")[0];
   const wa = waLink(client.phone, `Hola ${first}, te escribe ${barber} de ${shop}.`);
-  const target = appMode() ? undefined : "_blank";
   const day = (date: string | null) => (date ? formatDate(date, { day: "numeric", month: "short", year: "numeric" }) : "—");
   void templates;
   return (
@@ -422,7 +465,7 @@ function ClientCard({ client, busy, onSave, templates, shop, barber }: { client:
       {client.notes && !open && <p className="bp-note">{client.notes}</p>}
       <div className="bp-actions">
         <a className="bp-btn small" href={`tel:${client.phone.replace(/[^\d+]/g, "")}`}><Phone size={14} /> Llamar</a>
-        {wa && <a className="bp-btn small wa" href={wa} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> WhatsApp</a>}
+        {wa && <button type="button" className="bp-btn small wa" onClick={() => openExternal(wa)}><WhatsAppIcon size={14} /> WhatsApp</button>}
         <button type="button" className="bp-btn small" onClick={() => setOpen(!open)}>{open ? "Cerrar notas" : client.notes ? "Editar notas" : "Agregar nota"}</button>
       </div>
       {open && (
@@ -588,6 +631,16 @@ export default function BarberApp() {
     });
   }, [signOut]);
 
+  /** Opens WhatsApp with the ready-made message; the confirmation is also remembered on the reservation. */
+  function sendWhatsApp(item: Booking, url: string, confirm: boolean) {
+    openExternal(url);
+    if (!confirm) return;
+    void call("markWhatsAppConfirmed", { id: item.id }).then((answer) => {
+      if (answer.expired) { signOut(); return; }
+      if (answer.ok) void load();
+    });
+  }
+
   async function openReceipt(item: Booking) {
     const token = appMode() ? storedToken() : "";
     const response = await fetch("/api/barbero/receipt", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ id: item.id }) }).catch(() => null);
@@ -619,7 +672,7 @@ export default function BarberApp() {
       {data.shop.suspended && <p className="bp-banner warn">La página de {shop} está suspendida: por ahora los clientes no pueden reservar. Habla con el dueño del local.</p>}
       {webNotifications && <button type="button" className="bp-banner" onClick={() => { void Notification.requestPermission().then(() => setFresh((value) => value)); }}><Bell size={15} /> Activar avisos de reservas nuevas en este navegador (mientras el portal esté abierto)</button>}
       <main className="bp-main">
-        {tab === "agenda" && <Agenda data={data} busy={busy} act={act} onReceipt={openReceipt} shop={shop} templates={templates} />}
+        {tab === "agenda" && <Agenda data={data} busy={busy} act={act} onReceipt={openReceipt} onWhatsApp={sendWhatsApp} shop={shop} templates={templates} />}
         {tab === "clients" && <Clients data={data} onError={showError} onNotice={showNotice} />}
         {tab === "hours" && <Hours key={`${data.profile.id}-${JSON.stringify(data.profile.schedule)}`} data={data} busy={busy} act={act} />}
         {tab === "stats" && data.stats && <StatsView stats={data.stats} />}

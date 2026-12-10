@@ -3,7 +3,7 @@ import { clientIp, cookieRequestAllowed, preflight, reply } from "@/lib/barber-h
 import * as portal from "@/lib/barber-portal";
 import { ipAllowed, normalizeEmail, validEmail } from "@/lib/club";
 import { brandOf, getSiteData } from "@/lib/data";
-import { registerDevice } from "@/lib/fcm";
+import { fcmReady, registerDevice, unregisterDevice } from "@/lib/fcm";
 import { mailReady, sendBarberCode } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
@@ -115,6 +115,10 @@ export async function POST(request: Request) {
         return reply(request, { ok: true, ...(await portal.portalData(barber)) });
       case "setStatus":
         return done(await portal.setStatus(barber, body.id, body.status));
+      case "markWhatsAppConfirmed": {
+        const result = await portal.markWhatsAppConfirmed(barber, body.id);
+        return reply(request, result, result.ok ? 200 : 400);
+      }
       case "setDepositPaid":
         return done(await portal.setDepositPaid(barber, body.id, body.paid));
       case "saveProfile":
@@ -144,8 +148,11 @@ export async function POST(request: Request) {
       }
       case "registerDevice": {
         const saved = await registerDevice(barber.shopId, barber.id, String(body.token ?? ""), String(body.platform ?? "android"));
-        return saved ? reply(request, { ok: true }) : reply(request, { ok: false, error: "Ese dispositivo no es válido." }, 400);
+        return saved ? reply(request, { ok: true, push: fcmReady() }) : reply(request, { ok: false, error: "Ese dispositivo no es válido." }, 400);
       }
+      case "unregisterDevice":
+        await unregisterDevice(barber.shopId, barber.id, String(body.token ?? ""));
+        return reply(request, { ok: true });
       default:
         return reply(request, { ok: false, error: "Solicitud no válida." }, 400);
     }

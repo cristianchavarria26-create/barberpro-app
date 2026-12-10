@@ -1,7 +1,7 @@
 "use client";
 
 import { shopUrl, useShopSlug } from "./shop-context";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Crown, MapPin, Scissors, Sparkles, Upload, X } from "lucide-react";
 import { WhatsAppIcon, whatsappLink } from "@/app/components/whatsapp";
 import { savePending, type Confirmation, type Pending } from "@/app/components/pending";
@@ -24,6 +24,8 @@ type Props = {
   member?: { name: string; phone: string; email: string } | null;
   clubEnabled?: boolean;
   onJoinClub?: (prefill: { email: string; name: string; phone: string }) => void;
+  /** Reopened on the way back from Mercado Pago: the deposit is checked right away. */
+  mpReturn?: boolean;
   onClose: () => void;
 };
 type Transfer = { reference: string; barber: string; instructions: string; paidToBarber: boolean };
@@ -36,13 +38,15 @@ export function Dotted({ text, className }: { text: string; className?: string }
 
 // Before reserving it shows only the amounts. The account to transfer to appears once the
 // reservation exists, because the deposit goes to whichever barber was assigned.
-function DepositBox({ t, price, deposit, phone, transfer }: { t: Texts; price: number; deposit: number; phone: string; transfer?: Transfer }) {
+function DepositBox({ t, price, deposit, phone, transfer, mpOnly }: { t: Texts; price: number; deposit: number; phone: string; transfer?: Transfer; mpOnly?: boolean }) {
   const values = { telefono: phone, reserva: transfer?.reference ?? "", barbero: transfer?.barber ?? "" };
   return (
     <div className="deposit-box">
       <div className="deposit-row"><span>{fill(t.depositLabel, values)}</span><strong>{formatPrice(deposit)}</strong></div>
       {price > deposit && <div className="deposit-row rest"><span>{t.depositRest}</span><strong>{formatPrice(price - deposit)}</strong></div>}
-      {!transfer ? (
+      {mpOnly ? (
+        <p className="deposit-note">El abono se paga con Mercado Pago (tarjeta de débito, crédito o saldo en Mercado Pago).</p>
+      ) : !transfer ? (
         t.depositWait && <p className="deposit-note">{t.depositWait}</p>
       ) : transfer.instructions ? (
         <>
@@ -58,7 +62,77 @@ function DepositBox({ t, price, deposit, phone, transfer }: { t: Texts; price: n
   );
 }
 
-export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, member, clubEnabled, onJoinClub, onClose }: Props) {
+type MpState = "idle" | "opening" | "checking" | "paid" | "pending" | "rejected" | "none";
+
+/** Pays the deposit with the shop's own Mercado Pago (Checkout Pro) and shows whether it was paid. */
+function MercadoPagoBox({ slug, confirmation, checkOnOpen, onPaid }: { slug: string; confirmation: Confirmation; checkOnOpen: boolean; onPaid: () => void }) {
+  const [state, setState] = useState<MpState>(checkOnOpen ? "checking" : "idle");
+  const [error, setError] = useState("");
+  const [tries, setTries] = useState(0);
+  const call = useCallback(async (action: "start" | "check") => {
+    const response = await fetch("/api/appointments/abono-mp", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ shop: slug, id: confirmation.id, token: confirmation.token, action }) }).catch(() => null);
+    const data = response ? await response.json().catch(() => null) : null;
+    if (!response || !data?.ok) {
+      if (data?.final) savePending(null);
+      throw new Error(data?.error || "No pudimos conectar con Mercado Pago. Inténtalo de nuevo.");
+    }
+    return data as { url?: string; state?: MpState };
+  }, [slug, confirmation.id, confirmation.token]);
+
+  // Coming back from Mercado Pago, the payment can take a few seconds to show up: ask up to 6 times.
+  useEffect(() => {
+    if (state !== "checking") return;
+    let stop = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const answer = await call("check");
+        if (stop) return;
+        if (answer.state === "paid") { setState("paid"); onPaid(); return; }
+        if (tries < 5 && answer.state !== "rejected") { setTries((value) => value + 1); return; }
+        setState(answer.state === "rejected" ? "rejected" : answer.state === "pending" ? "pending" : "none");
+      } catch (err) {
+        if (!stop) { setState("idle"); setError(err instanceof Error ? err.message : "No pudimos revisar el pago."); }
+      }
+    }, tries === 0 ? 600 : 3000);
+    return () => { stop = true; window.clearTimeout(timer); };
+  }, [state, tries, call, onPaid]);
+
+  async function pay() {
+    setState("opening");
+    setError("");
+    try {
+      const answer = await call("start");
+      if (!answer.url) throw new Error("Mercado Pago no entregó el enlace de pago.");
+      window.location.assign(answer.url);
+    } catch (err) {
+      setState("idle");
+      setError(err instanceof Error ? err.message : "No pudimos abrir Mercado Pago.");
+    }
+  }
+
+  if (state === "paid") return <div className="receipt-box is-sent mp-box"><p className="receipt-done" role="status"><Check size={16} /> Abono pagado con Mercado Pago. ¡Tu hora quedó asegurada!</p></div>;
+  return (
+    <div className="receipt-box mp-box">
+      <div>
+        <strong>Paga tu abono con Mercado Pago</strong>
+        <span>
+          {state === "checking" ? "Revisando tu pago con Mercado Pago…"
+            : state === "pending" ? "Tu pago aún no aparece como aprobado. Si ya pagaste, espera un momento y revisa de nuevo."
+            : state === "rejected" ? "El pago no se completó. Puedes intentarlo otra vez."
+            : state === "none" ? "Todavía no vemos tu pago. Si ya pagaste, espera un momento y revisa de nuevo."
+            : `Con tarjeta o saldo de Mercado Pago, directo a la barbería. Vuelves aquí al terminar.`}
+        </span>
+      </div>
+      <div className="mp-actions">
+        <button type="button" className="button button-gold" disabled={state === "opening" || state === "checking"} onClick={() => void pay()}>{state === "opening" ? "Abriendo Mercado Pago…" : `Pagar ${formatPrice(confirmation.deposit)} con Mercado Pago`} <ArrowRight size={16} /></button>
+        {(state === "pending" || state === "none" || state === "rejected") && <button type="button" className="receipt-change" onClick={() => { setTries(5); setState("checking"); }}>Revisar de nuevo</button>}
+      </div>
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, member, clubEnabled, onJoinClub, mpReturn, onClose }: Props) {
   const slug = useShopSlug();
   const resumed = Boolean(resume);
   const [serviceId, setServiceId] = useState(selection.serviceId);
@@ -81,6 +155,8 @@ export default function BookingModal({ selection, services, barbers, settings, t
   const [uploading, setUploading] = useState(false);
   const [receiptSent, setReceiptSent] = useState(false);
   const [receiptError, setReceiptError] = useState("");
+  const [mpPaid, setMpPaid] = useState(false);
+  const onMpPaid = useCallback(() => { setMpPaid(true); savePending(null); }, []);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -171,6 +247,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
       setStep("success");
       // Remember it on this device, so the receipt can still be uploaded after leaving to make the transfer.
       if (data.deposit > 0 && data.token) savePending({ confirmation: data, name });
+      // Mercado Pago's checkout leaves this page; the reservation is remembered above so it can be resumed.
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ocurrió un error. Inténtalo nuevamente.");
     } finally {
@@ -226,6 +303,9 @@ export default function BookingModal({ selection, services, barbers, settings, t
   }
 
   const owes = Boolean(confirmation && confirmation.deposit > 0);
+  const mpMode = confirmation?.mp ?? null;
+  const mpOnly = mpMode === "mp";
+  const settled = receiptSent || mpPaid;
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -295,7 +375,8 @@ export default function BookingModal({ selection, services, barbers, settings, t
             <div className="customer-fields"><label>{t.modalName} <input required minLength={2} maxLength={100} placeholder={t.modalNameExample} aria-label="Nombre completo" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></label><label>{t.modalPhone} <input required type="tel" maxLength={30} placeholder={t.modalPhoneExample} aria-label="Teléfono" value={phone} onChange={(event) => setPhone(event.target.value)} autoComplete="tel" /></label><label>{t.modalEmail} <span>{t.modalOptional}</span><input type="email" maxLength={160} placeholder={t.modalEmailExample} aria-label="Correo electrónico" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" /></label></div>
             {deposit > 0 && (
               <>
-                <DepositBox t={t} price={service.price} deposit={deposit} phone={settings.phone} />
+                <DepositBox t={t} price={service.price} deposit={deposit} phone={settings.phone} mpOnly={settings.mpDeposit === "mp"} />
+                {settings.mpDeposit === "both" && <p className="deposit-note">Podrás pagar el abono con Mercado Pago o por transferencia.</p>}
                 <label className="deposit-check"><input type="checkbox" required checked={accepted} onChange={(event) => setAccepted(event.target.checked)} /> {fill(t.modalAccept, values)}</label>
               </>
             )}
@@ -312,14 +393,16 @@ export default function BookingModal({ selection, services, barbers, settings, t
             <h2 id="booking-modal-title">
               {!owes
                 ? <>{t.modalDoneTitle1 && <>{t.modalDoneTitle1}<br /></>}<em>{t.modalDoneTitle2}</em></>
-                : receiptSent
+                : settled
                   ? <>{t.modalSentTitle1 && <>{t.modalSentTitle1}<br /></>}<em>{t.modalSentTitle2}</em></>
                   : <>{t.modalPendingTitle1 && <>{t.modalPendingTitle1}<br /></>}<em>{t.modalPendingTitle2}</em></>}
             </h2>
-            <p>{fill(!owes ? t.modalDoneText : receiptSent ? t.modalSentText : t.modalPendingText, values)}</p>
+            <p>{mpPaid ? "Recibimos tu abono con Mercado Pago. Te esperamos." : fill(!owes ? t.modalDoneText : receiptSent ? t.modalSentText : t.modalPendingText, values)}</p>
             <div className="success-details"><div><CalendarDays size={18} /><span>{formatDate(confirmation.date)}<strong>{confirmation.time} hrs</strong></span></div><div><Scissors size={18} /><span>{confirmation.service}<strong>{confirmation.barber}</strong></span></div><div><MapPin size={18} /><span>{settings.address}<strong>{settings.commune}, {settings.city}</strong></span></div></div>
-            {owes && <DepositBox t={t} price={confirmation.price} deposit={confirmation.deposit} phone={settings.phone} transfer={{ reference, barber: confirmation.barber, instructions: confirmation.instructions, paidToBarber: confirmation.paidToBarber }} />}
-            {owes && confirmation.token && (
+            {owes && mpMode && confirmation.token && <MercadoPagoBox slug={slug} confirmation={confirmation} checkOnOpen={Boolean(mpReturn)} onPaid={onMpPaid} />}
+            {owes && !mpPaid && <DepositBox t={t} price={confirmation.price} deposit={confirmation.deposit} phone={settings.phone} mpOnly={mpOnly} transfer={{ reference, barber: confirmation.barber, instructions: confirmation.instructions, paidToBarber: confirmation.paidToBarber }} />}
+            {owes && mpMode === "both" && !mpPaid && !receiptSent && <p className="deposit-note mp-or">O si prefieres, transfiere y sube el pantallazo:</p>}
+            {owes && confirmation.token && !mpOnly && !mpPaid && (
               <div className={`receipt-box ${receiptSent ? "is-sent" : ""}`}>
                 <input ref={fileRef} type="file" accept="image/*" hidden aria-label={t.receiptButton} onChange={(event) => uploadReceipt(event.target.files?.[0])} />
                 {receiptSent ? (

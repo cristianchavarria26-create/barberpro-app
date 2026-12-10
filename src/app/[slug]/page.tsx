@@ -8,6 +8,7 @@ import { brandOf, getBlocks, loadSiteData, publicBarbers, publicSettings } from 
 import { businessJsonLd, siteUrl } from "@/lib/seo";
 import { isSuspended, loadShopBySlug } from "@/lib/shop";
 import { FONT_FILES, resolveTheme, themeCss } from "@/lib/theme";
+import { mpDepositMode } from "@/lib/shop-mp";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,7 @@ export default async function ShopPage({ params }: Params) {
     preload(file, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
   }
   preload(settings.heroImage, { as: "image", fetchPriority: "high" });
+  const mpDeposit = await mpDepositMode(found.shop.id);
   const jsonLd = businessJsonLd(site, `${await siteUrl()}/${slug}`);
   return (
     <>
@@ -83,7 +85,7 @@ export default async function ShopPage({ params }: Params) {
       {/* Account details and the owner's configuration are not published on the page. */}
       <HomePage
         slug={slug}
-        settings={publicSettings(settings)}
+        settings={{ ...publicSettings(settings), mpDeposit }}
         texts={texts}
         theme={theme}
         reviews={reviews}

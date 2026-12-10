@@ -15,6 +15,8 @@ export type Confirmation = {
   /** Where to transfer the deposit: the barber's own account, or the shop's general one. */
   instructions: string;
   paidToBarber: boolean;
+  /** The deposit can be paid with the shop's own Mercado Pago: "mp" only, or "both" (Mercado Pago or transfer). */
+  mp?: "mp" | "both" | null;
 };
 export type Pending = { confirmation: Confirmation; name: string };
 
@@ -77,6 +79,7 @@ export function parsePending(raw: string | null, today: string): Pending | null 
         token: c.token,
         instructions: String(c.instructions ?? ""),
         paidToBarber: c.paidToBarber === true,
+        mp: c.mp === "mp" || c.mp === "both" ? c.mp : null,
       },
     };
   } catch {

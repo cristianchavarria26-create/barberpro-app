@@ -4,7 +4,7 @@ import { after } from "next/server";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appointments, barbers, clubMembers } from "@/db/schema";
-import { isBlocked, isDateInRange, isEmail, isPastTime, isValidTime, overlaps, scheduleFor, timeSlots, weekday } from "@/lib/booking";
+import { formatDate, isBlocked, isDateInRange, isEmail, isPastTime, isValidTime, overlaps, scheduleFor, timeSlots, weekday } from "@/lib/booking";
 import { brandOf, getBlocks, getSiteData } from "@/lib/data";
 import { clubCookie, memberFromToken } from "@/lib/club";
 import { publicShop } from "@/lib/public-shop";
@@ -12,6 +12,7 @@ import { notifyBarber, notifyCustomer, ownerAlertText, sendOwnerWhatsApp, type B
 import { sendOwnerPush } from "@/lib/push";
 import { resolveSiteConfig } from "@/lib/site-config";
 import { sendBarberPush } from "@/lib/fcm";
+import { mpDepositMode } from "@/lib/shop-mp";
 
 export const dynamic = "force-dynamic";
 
@@ -120,7 +121,10 @@ export async function POST(request: Request) {
     const token = deposit > 0 ? receiptToken : null;
     const [barber] = await db.select({ account: barbers.paymentInstructions, email: barbers.email }).from(barbers).where(and(eq(barbers.id, created.barberId), eq(barbers.shopId, shopId)));
     const own = barber?.account.trim() ?? "";
-    const instructions = deposit > 0 ? own || site.settings.paymentInstructions.trim() : "";
+    // With the shop's own Mercado Pago connected, the deposit can be paid there ("both" keeps the
+    // transfer as an alternative; "mp" asks only for Mercado Pago, so no account details are sent).
+    const mp = deposit > 0 ? await mpDepositMode(shopId) : null;
+    const instructions = deposit > 0 && mp !== "mp" ? own || site.settings.paymentInstructions.trim() : "";
 
     // Messages go out after the answer is sent, so a slow mail server never keeps the customer waiting.
     const booking: Booking = { id: created.id, service: service.name, barber: created.barber, date, time, price: service.price, deposit, customerName: name, customerPhone: phone, customerEmail: email || null, instructions };
@@ -140,7 +144,7 @@ export async function POST(request: Request) {
         // A member's missing name or phone is completed from the reservation.
         member && !member.phone ? db.update(clubMembers).set({ phone }).where(and(eq(clubMembers.id, member.id), eq(clubMembers.shopId, shopId))) : Promise.resolve(),
         // The barber's Android app also checks on its own; this native push only runs once Firebase is configured.
-        sendBarberPush(shopId, created.barberId, { title: "Nueva reserva", body: `${name}, ${service.name}, ${time} hrs` }),
+        sendBarberPush(shopId, created.barberId, { title: "Nueva reserva", body: `${name.split(" ")[0]}, ${service.name}, ${formatDate(date, { weekday: "short", day: "numeric", month: "short" })} ${time} hrs`, data: { bookingId: String(created.id) } }),
       ]);
       try {
         const notices: { customerNotice: Notice; barberNotice?: Notice } = { customerNotice: await notifyCustomer(booking, shop) };
@@ -153,7 +157,7 @@ export async function POST(request: Request) {
     });
 
     return Response.json(
-      { id: created.id, barber: created.barber, service: service.name, date, time, duration: service.duration, price: service.price, deposit, token, instructions, paidToBarber: deposit > 0 && own !== "", club: Boolean(member) },
+      { id: created.id, barber: created.barber, service: service.name, date, time, duration: service.duration, price: service.price, deposit, token, instructions, paidToBarber: deposit > 0 && own !== "" && mp !== "mp", mp, club: Boolean(member) },
       { status: 201, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
