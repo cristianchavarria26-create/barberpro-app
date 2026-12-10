@@ -1,5 +1,6 @@
 "use client";
 
+import { useShopSlug } from "./shop-context";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Star } from "lucide-react";
 import type { Texts } from "@/lib/texts";
@@ -66,6 +67,7 @@ export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]
   const [name, setName] = useState("");
   const [comment, setComment] = useState("");
   const [website, setWebsite] = useState("");
+  const slug = useShopSlug();
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [error, setError] = useState("");
 
@@ -80,7 +82,7 @@ export default function Reviews({ reviews, texts: t }: { reviews: PublicReview[]
     const response = await fetch("/api/reviews", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, rating, comment, website }),
+      body: JSON.stringify({ shop: slug, name, rating, comment, website }),
     }).catch(() => null);
     const data = response ? await response.json().catch(() => null) : null;
     if (!response?.ok) {

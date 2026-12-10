@@ -1,10 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { loadSiteData } from "@/lib/data";
-import { themeCss } from "@/lib/theme";
 import BarberApp from "./barber-app";
 
 export const metadata: Metadata = {
-  title: "Portal de barberos",
+  title: "App de barberos",
   robots: { index: false, follow: false },
   manifest: "/barbero/manifest.webmanifest",
   appleWebApp: { capable: true, title: "Barberos", statusBarStyle: "black-translucent" },
@@ -15,19 +13,8 @@ export const viewport: Viewport = { themeColor: "#181915", width: "device-width"
 
 export const dynamic = "force-dynamic";
 
-export default async function BarberPage() {
-  const site = await loadSiteData().catch(() => null);
-  const templates = {
-    confirm: site?.texts.waConfirm ?? "Hola {nombre}, te confirmo tu hora de {servicio} el {fecha} a las {hora} hrs.",
-    remind: site?.texts.waRemind ?? "Hola {nombre}, te recuerdo tu hora del {fecha} a las {hora} hrs.",
-    reschedule: site?.texts.waReschedule ?? "Hola {nombre}, necesito reprogramar tu hora del {fecha} a las {hora} hrs. ¿Qué otro día te acomoda?",
-    address: site ? `${site.settings.address}, ${site.settings.commune}, ${site.settings.city}` : "",
-  };
-  const brand = site ? `${site.texts.brandName.replace(/\.$/, "")} ${site.texts.brandTagline}`.trim() : "";
-  return (
-    <>
-      {site && <style dangerouslySetInnerHTML={{ __html: themeCss(site.theme) }} />}
-      <BarberApp brand={brand} templates={templates} />
-    </>
-  );
+// One app for every barber on the platform: the shop (its name, WhatsApp messages and deposit) comes
+// with the barber's session, never from the address.
+export default function BarberPage() {
+  return <BarberApp />;
 }

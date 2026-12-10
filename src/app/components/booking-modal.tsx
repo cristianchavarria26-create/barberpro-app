@@ -1,5 +1,6 @@
 "use client";
 
+import { shopUrl, useShopSlug } from "./shop-context";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, ChevronDown, Clock3, Crown, MapPin, Scissors, Sparkles, Upload, X } from "lucide-react";
 import { WhatsAppIcon, whatsappLink } from "@/app/components/whatsapp";
@@ -58,6 +59,7 @@ function DepositBox({ t, price, deposit, phone, transfer }: { t: Texts; price: n
 }
 
 export default function BookingModal({ selection, services, barbers, settings, texts: t, resume, member, clubEnabled, onJoinClub, onClose }: Props) {
+  const slug = useShopSlug();
   const resumed = Boolean(resume);
   const [serviceId, setServiceId] = useState(selection.serviceId);
   const [barberId, setBarberId] = useState<number | "any">(selection.barberId);
@@ -83,8 +85,10 @@ export default function BookingModal({ selection, services, barbers, settings, t
   const closeRef = useRef<HTMLButtonElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const service = services.find((item) => item.id === serviceId) ?? services[0];
-  // One fixed deposit for every service, set by the owner in the panel.
-  const deposit = service ? settings.depositAmount : 0;
+  // Each barber asks for their own deposit (or the shop's, or none). With "any barber" the highest
+  // one they could be asked for is shown; the confirmation then shows the real one.
+  const chosen = barbers.filter((item) => barberId === "any" || item.id === barberId);
+  const deposit = service ? Math.max(0, ...chosen.map((item) => item.deposit ?? settings.depositAmount)) : 0;
   const today = todayInChile();
   const brandFull = `${t.brandName.replace(/\.$/, "")} ${t.brandTagline}`.trim();
   const reference = confirmation ? String(confirmation.id).padStart(4, "0") : "";
@@ -124,7 +128,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
     if (resumed) return; // Reopened only to upload a receipt: there is no time to choose.
     const controller = new AbortController();
     const params = new URLSearchParams({ date, barber: String(barberId), service: String(serviceId) });
-    fetch(`/api/availability?${params}`, { signal: controller.signal })
+    fetch(shopUrl(`/api/availability?${params}`, slug), { signal: controller.signal })
       .then(async (response) => {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "No pudimos consultar los horarios.");
@@ -138,7 +142,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [resumed, date, barberId, serviceId, refresh]);
+  }, [resumed, date, barberId, serviceId, refresh, slug]);
 
   function resetAvailability() {
     setLoading(true);
@@ -156,7 +160,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
       const response = await fetch("/api/appointments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ serviceId, barberId, date, time, name, phone, email, acceptDeposit: accepted, note }),
+        body: JSON.stringify({ shop: slug, serviceId, barberId, date, time, name, phone, email, acceptDeposit: accepted, note }),
       });
       const data = await response.json();
       if (!response.ok) {
@@ -181,6 +185,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
     try {
       const image = await shrinkImage(file).catch(() => file);
       const body = new FormData();
+      body.append("shop", slug);
       body.append("id", String(confirmation.id));
       body.append("token", confirmation.token);
       body.append("file", image, "comprobante.jpg");

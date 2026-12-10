@@ -1,22 +1,13 @@
-import { getSiteData } from "@/lib/data";
-import { resolveTheme } from "@/lib/theme";
 
 export const dynamic = "force-dynamic";
 
 /** Lets the owner install the admin panel as an app on the phone or computer, named after the shop. */
 export async function GET() {
-  let name = "Panel de reservas";
-  let dark = "#181915";
-  try {
-    const { texts, settings } = await getSiteData();
-    name = `${texts.brandName.replace(/\.$/, "")} ${texts.brandTagline}`.trim() || name;
-    dark = resolveTheme(settings.theme).dark;
-  } catch {
-    // The panel still installs with neutral words if the database cannot be reached.
-  }
+  const name = "BarberPro · Panel";
+  const dark = "#181915";
   const manifest = {
     id: "/admin",
-    name: `${name} · Administración`,
+    name,
     short_name: "Reservas",
     description: "Reservas, clientes del club y avisos de tu barbería.",
     lang: "es-CL",

@@ -1,5 +1,6 @@
 "use client";
 
+import { useShopSlug } from "./shop-context";
 import { useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Crown, Gift, LogOut, Mail, Phone, RotateCcw, Scissors, Sparkles, UserRound, X } from "lucide-react";
 import { ClubStamps } from "@/app/components/club-section";
@@ -23,8 +24,8 @@ type Props = {
   onAdvisor?: () => void;
 };
 
-async function clubPost(payload: Record<string, unknown>) {
-  const response = await fetch("/api/club", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => null);
+async function clubPost(slug: string, payload: Record<string, unknown>) {
+  const response = await fetch("/api/club", { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, shop: slug }) }).catch(() => null);
   if (!response) return { ok: false as const, data: { error: "No hay conexión. Revisa tu internet e inténtalo de nuevo." } };
   const data = await response.json().catch(() => ({ error: `El servidor respondió con un error (código ${response.status}).` }));
   return { ok: response.ok, data };
@@ -46,6 +47,7 @@ function VisitList({ visits, upcoming }: { visits: ClubVisit[]; upcoming?: boole
 
 /** Sign up or log in with an emailed code, then the member's card, history and profile. */
 export default function ClubModal({ config, brand, view, mode, prefill, onClose, onChange, onBook, onAdvisor }: Props) {
+  const slug = useShopSlug();
   const [authMode, setAuthMode] = useState<"join" | "login">(mode === "login" ? "login" : "join");
   const [step, setStep] = useState<"form" | "code">("form");
   const [name, setName] = useState(prefill?.name ?? "");
@@ -66,7 +68,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
     setBusy(true);
     setError("");
     setInfo("");
-    const result = await clubPost({ action: "request", mode: authMode, email, name: authMode === "join" ? name : "" });
+    const result = await clubPost(slug, { action: "request", mode: authMode, email, name: authMode === "join" ? name : "" });
     setBusy(false);
     if (!result.ok) {
       if (result.data.needName) setAuthMode("join");
@@ -82,7 +84,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
     event.preventDefault();
     setBusy(true);
     setError("");
-    const result = await clubPost({ action: "verify", email, code, name, phone });
+    const result = await clubPost(slug, { action: "verify", email, code, name, phone });
     setBusy(false);
     const next = result.ok ? toClubView(result.data) : null;
     if (!next) {
@@ -98,7 +100,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
     setBusy(true);
     setError("");
     setInfo("");
-    const result = await clubPost({ action: "profile", ...profile });
+    const result = await clubPost(slug, { action: "profile", ...profile });
     setBusy(false);
     const next = result.ok ? toClubView(result.data) : null;
     if (!next) {
@@ -112,7 +114,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
 
   async function logout() {
     setBusy(true);
-    await clubPost({ action: "logout" });
+    await clubPost(slug, { action: "logout" });
     setBusy(false);
     onChange(null);
     onClose();

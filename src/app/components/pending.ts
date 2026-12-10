@@ -18,12 +18,19 @@ export type Confirmation = {
 };
 export type Pending = { confirmation: Confirmation; name: string };
 
-const KEY = "reserva_abono_pendiente";
+// One pending reservation per shop: the key carries the shop's slug.
+const BASE_KEY = "reserva_abono_pendiente";
+let currentShop = "";
+const keyOf = () => `${BASE_KEY}:${currentShop}`;
+/** Called by the shop page so the helpers below read and write that shop's entry. */
+export function setPendingShop(slug: string) {
+  currentShop = slug;
+}
 const CHANGED = "reserva-abono-pendiente";
 
 export function readPending(): string | null {
   try {
-    return window.localStorage.getItem(KEY);
+    return window.localStorage.getItem(keyOf());
   } catch {
     return null; // Storage is blocked: nothing is remembered, the upload still works while the page is open.
   }
@@ -31,8 +38,8 @@ export function readPending(): string | null {
 
 export function savePending(pending: Pending | null) {
   try {
-    if (pending) window.localStorage.setItem(KEY, JSON.stringify(pending));
-    else window.localStorage.removeItem(KEY);
+    if (pending) window.localStorage.setItem(keyOf(), JSON.stringify(pending));
+    else window.localStorage.removeItem(keyOf());
   } catch {
     // Storage is blocked: see readPending.
   }

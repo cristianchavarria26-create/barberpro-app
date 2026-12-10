@@ -1,22 +1,13 @@
-import { getSiteData } from "@/lib/data";
-import { resolveTheme } from "@/lib/theme";
 
 export const dynamic = "force-dynamic";
 
 /** Lets each barber install their portal as an app on the phone or computer, named after the shop. */
 export async function GET() {
-  let name = "Portal de barberos";
-  let dark = "#181915";
-  try {
-    const { texts, settings } = await getSiteData();
-    name = `${texts.brandName.replace(/\.$/, "")} ${texts.brandTagline}`.trim() || name;
-    dark = resolveTheme(settings.theme).dark;
-  } catch {
-    // The portal still installs with neutral words if the database cannot be reached.
-  }
+  const name = "BarberPro · Barberos";
+  const dark = "#181915";
   const manifest = {
     id: "/barbero",
-    name: `${name} · Barberos`,
+    name,
     short_name: "Barberos",
     description: "Tu agenda, tus horarios y avisos de reservas nuevas.",
     lang: "es-CL",

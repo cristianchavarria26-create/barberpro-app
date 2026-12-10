@@ -35,6 +35,8 @@ export type Overview = {
 };
 export type AdminData = {
   email: string;
+  isSuperAdmin: boolean;
+  shop: { id: number; slug: string; name: string; planStatus: "active" | "trial" | "suspended" };
   settings: SiteSettings;
   services: AdminService[];
   barbers: AdminBarber[];
@@ -67,7 +69,7 @@ const TABS = [
   { id: "servicios", label: "Servicios y precios", icon: Scissors, help: "Cambia nombres, precios y duración. Los cambios se ven en el sitio al guardar." },
   { id: "barberos", label: "Equipo", icon: Users, help: "Agrega o quita personas del equipo y escribe el correo con que cada una puede crear su cuenta en la app BarberPro Barberos (o en /barbero). Su perfil, foto, horario, datos para el abono y su agenda los maneja cada barbero en su app." },
   { id: "horarios", label: "Horarios", icon: Clock3, help: "Define qué días abre el local y a qué hora. Es el horario de los barberos que no tienen uno propio (cada uno puede definir el suyo en su app)." },
-  { id: "local", label: "Dirección y abono", icon: MapPin, help: "Los datos de contacto del local y cómo deben pagar el abono tus clientes." },
+  { id: "local", label: "Dirección y abono", icon: MapPin, help: "Los datos de contacto del local y el abono general. Cada barbero puede cambiar su propio abono (o no pedirlo) desde su app." },
   { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio y la galería de cortes. La foto de cada barbero la sube él desde su app." },
   { id: "textos", label: "Textos", icon: Pencil, help: "Todo lo que se lee en el sitio. Cambia lo que quieras y guarda; un texto vacío simplemente no se muestra." },
   { id: "resenas", label: "Reseñas", icon: Star, help: "Lo que escriben tus clientes. Tú eliges cuáles se muestran en la página." },
@@ -499,11 +501,17 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
           <span className="brand"><span className="brand-symbol"><Scissors size={24} strokeWidth={1.8} /><i /></span><span className="brand-words"><strong>{brandName.endsWith(".") ? <>{brandName.slice(0, -1)}<span>.</span></> : brandName}</strong><small>ADMINISTRACIÓN</small></span></span>
           <div className="admin-header-actions">
             <span className="admin-user">{email}</span>
-            <Link href="/" className="admin-btn"><ExternalLink size={14} /> Ver sitio</Link>
+            {data.isSuperAdmin && <Link href="/super" className="admin-btn"><Crown size={14} /> Super admin</Link>}
+            <Link href={`/${data.shop.slug}`} className="admin-btn" target="_blank"><ExternalLink size={14} /> Ver mi página</Link>
             <button type="button" className="admin-btn" disabled={pending} onClick={() => startTransition(async () => { await adminCall("logout"); setToken(""); onReload(); })}><LogOut size={14} /> Salir</button>
           </div>
         </div>
       </header>
+      <div className={`admin-shopbar ${data.shop.planStatus === "suspended" ? "suspended" : ""}`} role="status">
+        {data.shop.planStatus === "suspended"
+          ? <span><b>Tu barbería está suspendida.</b> Tu página muestra “no disponible” y no recibe reservas. Escríbenos para reactivarla.</span>
+          : <span>Tu página: <a href={`/${data.shop.slug}`} target="_blank" rel="noopener">/{data.shop.slug}</a>{data.shop.planStatus === "trial" ? " · Plan de prueba" : ""} · Tus barberos entran en <b>/barbero</b> o con la app BarberPro.</span>}
+      </div>
       <nav className="admin-tabs" aria-label="Secciones del panel">
         <div className="admin-shell admin-tabs-inner">
           {TABS.map(({ id, label, icon: Icon }) => (

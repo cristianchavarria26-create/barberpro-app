@@ -1,5 +1,6 @@
 "use client";
 
+import { ShopContext, shopUrl } from "./shop-context";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Image from "next/image";
 import Link from "next/link";
@@ -13,7 +14,7 @@ import { FloatingWhatsApp, WhatsAppIcon, whatsappLink } from "@/app/components/w
 import AiAdvisorSection, { AdvisorDialog } from "@/app/components/ai-advisor";
 import NextSlot from "@/app/components/next-slot";
 import { SiteMotion, StatsBand } from "@/app/components/site-motion";
-import { parsePending, readPending, subscribePending, type Pending } from "@/app/components/pending";
+import { parsePending, readPending, setPendingShop, subscribePending, type Pending } from "@/app/components/pending";
 import Reviews, { type PublicReview } from "@/app/components/reviews";
 import { addDays, formatPrice, scheduleSummary, type BarberItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
 import type { ClubConfig } from "@/lib/club-config";
@@ -21,7 +22,7 @@ import type { AiAdvisor, GalleryItem, Social } from "@/lib/site-config";
 import { fill, type Texts } from "@/lib/texts";
 import type { Theme } from "@/lib/theme";
 
-type Props = { settings: SiteSettings; texts: Texts; theme: Theme; reviews: PublicReview[]; services: ServiceItem[]; barbers: BarberItem[]; initialDate: string; today: string; club: ClubConfig; gallery: GalleryItem[]; social: Social; aiAdvisor: AiAdvisor };
+type Props = { slug: string; settings: SiteSettings; texts: Texts; theme: Theme; reviews: PublicReview[]; services: ServiceItem[]; barbers: BarberItem[]; initialDate: string; today: string; club: ClubConfig; gallery: GalleryItem[]; social: Social; aiAdvisor: AiAdvisor };
 type ClubState = { mode: ClubMode; prefill?: { email: string; name: string; phone: string } };
 
 const serviceIcons = [Scissors, Sparkles, ScanFace, Crown];
@@ -42,7 +43,16 @@ function Photo({ src, alt, width, height }: { src: string; alt: string; width: n
   return <Image src={src} alt={alt} width={width} height={height} loading="lazy" unoptimized={src.startsWith("/api/")} />;
 }
 
-export default function HomePage({ settings, texts: t, theme, reviews, services, barbers, initialDate, today, club, gallery, social, aiAdvisor }: Props) {
+export default function HomePage(props: Props) {
+  setPendingShop(props.slug);
+  return (
+    <ShopContext.Provider value={props.slug}>
+      <ShopPage {...props} />
+    </ShopContext.Provider>
+  );
+}
+
+function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers, initialDate, today, club, gallery, social, aiAdvisor }: Props) {
   const [selection, setSelection] = useState<Selection>({ serviceId: services[0]?.id ?? 0, barberId: "any", date: initialDate });
   const [modalSelection, setModalSelection] = useState<Selection | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -56,12 +66,12 @@ export default function HomePage({ settings, texts: t, theme, reviews, services,
   useEffect(() => {
     if (!club.enabled) return;
     const controller = new AbortController();
-    fetch("/api/club", { cache: "no-store", signal: controller.signal })
+    fetch(shopUrl("/api/club", slug), { cache: "no-store", signal: controller.signal })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => setMember(toClubView(data)))
       .catch(() => undefined);
     return () => controller.abort();
-  }, [club.enabled]);
+  }, [club.enabled, slug]);
   const closeBooking = useCallback(() => setModalSelection(null), []);
   const closeResume = useCallback(() => setResume(null), []);
   const closeClub = useCallback(() => setClubOpen(null), []);

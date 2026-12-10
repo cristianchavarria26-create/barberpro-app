@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
-import { Ban, BarChart3, Bell, CalendarDays, Check, Clock3, Eye, EyeOff, Lock, LogOut, Mail, Phone, Plus, RefreshCw, Scissors, Settings, Trash2, Upload, UserRound, X } from "lucide-react";
+import { Ban, BarChart3, Bell, CalendarDays, Check, Clock3, Eye, EyeOff, Lock, LogOut, Mail, Phone, Plus, RefreshCw, Scissors, Search, Settings, Trash2, Upload, UserRound, Users, Wallet, X } from "lucide-react";
 import { WhatsAppIcon } from "@/app/components/whatsapp";
 import { DAY_NAMES, WEEK_ORDER, formatDate, formatPrice, toMobile, type DaySchedule } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
@@ -13,13 +13,15 @@ type Booking = {
   status: string; customerName: string; customerPhone: string; customerEmail: string | null; hasReceipt: boolean; club: boolean; note: string; createdAt: string;
 };
 type TimeOff = { id: number; barberId: number | null; startDate: string; endDate: string; startTime: string | null; endTime: string | null; reason: string; own: boolean };
-type Profile = { id: number; name: string; role: string; photo: string; email: string; paymentInstructions: string; schedule: DaySchedule[] | null };
+type Profile = { id: number; name: string; role: string; photo: string; email: string; paymentInstructions: string; schedule: DaySchedule[] | null; depositAmount: number | null };
+type ShopInfo = { name: string; slug: string; brand: string; suspended: boolean; depositAmount: number };
+type Client = { key: string; name: string; phone: string; email: string; visits: number; upcoming: number; noShows: number; cancelled: number; lastVisit: string | null; nextVisit: string | null; spent: number; notes: string };
 type Figures = { reservations: number; attended: number; noShow: number; cancelled: number; revenue: number; depositsPaid: number };
 type Stats = { month: string; current: Figures; previousMonth: string; previous: Figures };
-type Data = { profile: Profile; shopSchedule: DaySchedule[]; shopPhone: string; today: string; latestId: number; bookings: Booking[]; blocks: TimeOff[]; stats: Stats };
+type Data = { profile: Profile; shop: ShopInfo; templates: WaTemplates; shopSchedule: DaySchedule[]; shopPhone: string; today: string; latestId: number; bookings: Booking[]; blocks: TimeOff[]; stats: Stats };
 /** The owner's ready-made WhatsApp messages ({nombre}, {fecha}, {hora}, {barbero}, {servicio}, {direccion}, {marca}, {reserva}). */
 export type WaTemplates = { confirm: string; remind: string; reschedule: string; address: string };
-type Answer = { ok: boolean; error?: string; expired?: boolean; token?: string } & Partial<Data>;
+type Answer = { ok: boolean; error?: string; expired?: boolean; token?: string; clients?: Client[] } & Partial<Data>;
 
 const TOKEN_KEY = "barberpro_barber_token";
 const APP_ORIGINS = ["https://localhost", "http://localhost", "capacitor://localhost"];
@@ -81,7 +83,7 @@ function PasswordInput({ label, value, onChange, autoComplete }: { label: string
 }
 
 /** Ingresar (email + password), Crear cuenta (with the email the owner registered, proven with a code) and Olvidé mi contraseña. */
-function Auth({ brand, onDone }: { brand: string; onDone: (data: Data) => void }) {
+function Auth({ onDone }: { onDone: (data: Data) => void }) {
   const [mode, setMode] = useState<Mode>("login");
   const [step, setStep] = useState<"form" | "code">("form");
   const [name, setName] = useState("");
@@ -138,7 +140,7 @@ function Auth({ brand, onDone }: { brand: string; onDone: (data: Data) => void }
     <main className="bp-auth">
       <div className="bp-auth-card">
         <span className="bp-auth-icon"><Scissors size={22} /></span>
-        {brand && <p className="bp-kicker">{brand}</p>}
+        <p className="bp-kicker">BarberPro</p>
         <h1>{mode === "forgot" ? "Nueva contraseña" : "App de barberos"}</h1>
         <p className="bp-muted">Tu agenda, tus clientes, tus abonos y avisos de cada reserva nueva.</p>
         {appMode() && <button type="button" className="bp-link" onClick={() => tellApp({ type: "openSettings" })}>Ajustes de la app (dirección del sitio)</button>}
@@ -150,7 +152,7 @@ function Auth({ brand, onDone }: { brand: string; onDone: (data: Data) => void }
         )}
         {step === "form" ? (
           <form onSubmit={submit} className="bp-form">
-            {mode === "signup" && <p className="bp-hint">Usa el correo que el dueño registró para ti en el equipo. Te enviaremos un código para confirmarlo.</p>}
+            {mode === "signup" && <p className="bp-hint">Usa el correo que el dueño de tu barbería registró para ti en su equipo. Te enviaremos un código para confirmarlo.</p>}
             {mode === "forgot" && <p className="bp-hint">Escribe tu correo y elige tu nueva contraseña. Te enviaremos un código para confirmar que eres tú.</p>}
             {mode === "signup" && (
               <label className="bp-label">Tu nombre
@@ -231,8 +233,17 @@ function BookingCard({ item, today, shop, barber, templates, busy, onStatus, onD
 
 function Agenda({ data, busy, act, onReceipt, shop, templates }: { data: Data; busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string) => void; onReceipt: (item: Booking) => void; shop: string; templates: WaTemplates }) {
   const [view, setView] = useState<"today" | "upcoming" | "past">("today");
+  const [status, setStatus] = useState("all");
+  const [query, setQuery] = useState("");
   const { today } = data;
-  const list = data.bookings.filter((item) => (view === "today" ? item.date === today : view === "upcoming" ? item.date > today : item.date < today));
+  const words = query.trim().toLowerCase();
+  const digits = query.replace(/\D/g, "");
+  const list = data.bookings.filter(
+    (item) =>
+      (view === "today" ? item.date === today : view === "upcoming" ? item.date > today : item.date < today) &&
+      (status === "all" || item.status === status || (status === "deposit" && item.depositAmount > 0 && !item.depositPaid && item.status !== "cancelled")) &&
+      (!words || item.customerName.toLowerCase().includes(words) || item.serviceName.toLowerCase().includes(words) || (digits.length >= 3 && item.customerPhone.replace(/\D/g, "").includes(digits))),
+  );
   const ordered = view === "past" ? [...list].reverse() : list;
   const todayCount = data.bookings.filter((item) => item.date === today && item.status !== "cancelled").length;
   const toReview = data.bookings.filter((item) => item.date >= today && item.status !== "cancelled" && item.depositAmount > 0 && !item.depositPaid && item.hasReceipt).length;
@@ -252,7 +263,18 @@ function Agenda({ data, busy, act, onReceipt, shop, templates }: { data: Data; b
       <div className="bp-seg" role="tablist">
         {([["today", "Hoy"], ["upcoming", "Próximas"], ["past", "Anteriores"]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={view === id ? "active" : ""} onClick={() => setView(id)}>{label}</button>)}
       </div>
-      {groups.length === 0 && <p className="bp-empty">{view === "today" ? "No tienes reservas hoy." : view === "upcoming" ? "Aún no tienes reservas próximas." : "Sin reservas en las últimas dos semanas."}</p>}
+      <div className="bp-filters">
+        <span className="bp-input"><Search size={15} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar cliente, servicio o teléfono" aria-label="Buscar" /></span>
+        <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="Filtrar por estado">
+          <option value="all">Todas</option>
+          <option value="confirmed">Confirmadas</option>
+          <option value="attended">Asistió</option>
+          <option value="no_show">No vino</option>
+          <option value="cancelled">Canceladas</option>
+          <option value="deposit">Abono pendiente</option>
+        </select>
+      </div>
+      {groups.length === 0 && <p className="bp-empty">{words || status !== "all" ? "Ninguna reserva coincide con el filtro." : view === "today" ? "No tienes reservas hoy." : view === "upcoming" ? "Aún no tienes reservas próximas." : "Sin reservas en los últimos 90 días."}</p>}
       {groups.map(([date, items]) => (
         <div key={date} className="bp-day">
           {view !== "today" && <h2 className="bp-day-title">{formatDate(date)}</h2>}
@@ -357,6 +379,100 @@ function ProfileForm({ data, busy, act, onError }: { data: Data; busy: boolean; 
   );
 }
 
+function DepositForm({ data, busy, act }: { data: Data; busy: boolean; act: (action: string, payload: Record<string, unknown>, success: string) => void }) {
+  const own = data.profile.depositAmount;
+  const [mode, setMode] = useState<"shop" | "off" | "own">(own === null ? "shop" : own === 0 ? "off" : "own");
+  const [amount, setAmount] = useState(own && own > 0 ? String(own) : "3000");
+  const shopDeposit = data.shop.depositAmount;
+  return (
+    <form className="bp-card" onSubmit={(event) => { event.preventDefault(); act("saveDeposit", { input: { mode, amount: Number(amount.replace(/\D/g, "")) } }, "Tu abono quedó guardado. Las reservas nuevas contigo ya lo usan."); }}>
+      <h2><Wallet size={17} /> Mi abono</h2>
+      <p className="bp-muted">Lo que el cliente transfiere para asegurar su hora contigo. El resto lo paga en el local. No se cobra nada por la app: el cliente te transfiere y sube el comprobante.</p>
+      <label className="bp-check"><input type="radio" name="deposit" checked={mode === "shop"} onChange={() => setMode("shop")} /> Usar el del local ({shopDeposit > 0 ? formatPrice(shopDeposit) : "sin abono"})</label>
+      <label className="bp-check"><input type="radio" name="deposit" checked={mode === "own"} onChange={() => setMode("own")} /> Mi propio monto</label>
+      {mode === "own" && <label className="bp-label">Monto en pesos<input inputMode="numeric" required value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} placeholder="3000" /></label>}
+      <label className="bp-check"><input type="radio" name="deposit" checked={mode === "off"} onChange={() => setMode("off")} /> No pedir abono</label>
+      {mode !== "off" && !data.profile.paymentInstructions.trim() && <p className="bp-info">Escribe abajo tus datos para transferirte; si no, el cliente verá los del local.</p>}
+      <button className="bp-btn primary" disabled={busy}>Guardar abono</button>
+    </form>
+  );
+}
+
+function ClientCard({ client, busy, onSave, templates, shop, barber }: { client: Client; busy: boolean; onSave: (key: string, notes: string) => void; templates: WaTemplates; shop: string; barber: string }) {
+  const [notes, setNotes] = useState(client.notes);
+  const [open, setOpen] = useState(false);
+  const first = client.name.split(" ")[0];
+  const wa = waLink(client.phone, `Hola ${first}, te escribe ${barber} de ${shop}.`);
+  const target = appMode() ? undefined : "_blank";
+  const day = (date: string | null) => (date ? formatDate(date, { day: "numeric", month: "short", year: "numeric" }) : "—");
+  void templates;
+  return (
+    <article className="bp-client">
+      <div className="bp-booking-head">
+        <h3>{client.name}</h3>
+        {client.noShows > 0 && <span className="bp-badge s-no_show">{client.noShows} {client.noShows === 1 ? "falta" : "faltas"}</span>}
+      </div>
+      <p className="bp-muted">{client.phone}{client.email && ` · ${client.email}`}</p>
+      <div className="bp-client-stats">
+        <span><b>{client.visits}</b> {client.visits === 1 ? "visita" : "visitas"}</span>
+        <span>Última: <b>{day(client.lastVisit)}</b></span>
+        {client.nextVisit && <span>Próxima: <b>{day(client.nextVisit)}</b></span>}
+        {client.spent > 0 && <span>Total: <b>{formatPrice(client.spent)}</b></span>}
+      </div>
+      {client.notes && !open && <p className="bp-note">{client.notes}</p>}
+      <div className="bp-actions">
+        <a className="bp-btn small" href={`tel:${client.phone.replace(/[^\d+]/g, "")}`}><Phone size={14} /> Llamar</a>
+        {wa && <a className="bp-btn small wa" href={wa} target={target} rel="noopener noreferrer"><WhatsAppIcon size={14} /> WhatsApp</a>}
+        <button type="button" className="bp-btn small" onClick={() => setOpen(!open)}>{open ? "Cerrar notas" : client.notes ? "Editar notas" : "Agregar nota"}</button>
+      </div>
+      {open && (
+        <form className="bp-form" onSubmit={(event) => { event.preventDefault(); onSave(client.key, notes); setOpen(false); }}>
+          <label className="bp-label">Notas privadas (solo tú las ves)<textarea rows={3} maxLength={2000} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Ej: fade bajo, número 2 a los lados, le gusta conversar de fútbol" /></label>
+          <button className="bp-btn primary small" disabled={busy}>Guardar nota</button>
+        </form>
+      )}
+    </article>
+  );
+}
+
+function Clients({ data, onError, onNotice }: { data: Data; onError: (text: string) => void; onNotice: (text: string) => void }) {
+  const [clients, setClients] = useState<Client[] | null>(null);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"recent" | "visits" | "noShows">("recent");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => call("clients").then((answer) => { if (answer.ok && answer.clients) setClients(answer.clients); else onError(answer.error ?? "No pudimos cargar tus clientes."); }), [onError]);
+  useEffect(() => { void load(); }, [load]);
+  const words = query.trim().toLowerCase();
+  const digits = query.replace(/\D/g, "");
+  const list = (clients ?? [])
+    .filter((item) => !words || item.name.toLowerCase().includes(words) || item.email.toLowerCase().includes(words) || (digits.length >= 3 && item.phone.replace(/\D/g, "").includes(digits)))
+    .sort((a, b) => (sort === "visits" ? b.visits - a.visits : sort === "noShows" ? b.noShows - a.noShows : 0));
+  async function save(key: string, notes: string) {
+    setBusy(true);
+    const answer = await call("saveClientNote", { key, notes });
+    setBusy(false);
+    if (!answer.ok) { onError(answer.error ?? "No pudimos guardar la nota."); return; }
+    setClients((current) => (current ?? []).map((item) => (item.key === key ? { ...item, notes: notes.trim() } : item)));
+    onNotice("Nota guardada.");
+  }
+  return (
+    <section>
+      <div className="bp-summary"><div><strong>{clients?.length ?? "…"}</strong><span>clientes contigo</span></div><div><strong>{clients ? clients.filter((item) => item.noShows > 0).length : "…"}</strong><span>con faltas</span></div></div>
+      <div className="bp-filters">
+        <span className="bp-input"><Search size={15} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por nombre, teléfono o correo" aria-label="Buscar cliente" /></span>
+        <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="Ordenar">
+          <option value="recent">Recientes</option>
+          <option value="visits">Más visitas</option>
+          <option value="noShows">Más faltas</option>
+        </select>
+      </div>
+      {clients === null && <p className="bp-muted" role="status">Cargando tus clientes…</p>}
+      {clients && list.length === 0 && <p className="bp-empty">{clients.length ? "Ningún cliente coincide con la búsqueda." : "Aún no tienes clientes. Aparecen aquí cuando alguien reserva contigo."}</p>}
+      {list.map((client) => <ClientCard key={client.key} client={client} busy={busy} onSave={save} templates={data.templates} shop={data.shop.brand || data.shop.name} barber={data.profile.name.split(" ")[0]} />)}
+    </section>
+  );
+}
+
 const monthLabel = (month: string) => new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T12:00:00Z`));
 
 function StatsView({ stats }: { stats: Stats }) {
@@ -404,16 +520,20 @@ function PasswordForm({ busy, act }: { busy: boolean; act: (action: string, payl
   );
 }
 
-export default function BarberApp({ brand, templates }: { brand: string; templates: WaTemplates }) {
+export default function BarberApp() {
   const [data, setData] = useState<Data | null>(null);
   const [state, setState] = useState<"loading" | "login" | "ready" | "error">("loading");
-  const [tab, setTab] = useState<"agenda" | "hours" | "stats" | "profile">("agenda");
+  const [tab, setTab] = useState<"agenda" | "clients" | "hours" | "stats" | "profile">("agenda");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [receipt, setReceipt] = useState<{ url: string; title: string } | null>(null);
   const [fresh, setFresh] = useState(0);
   const latest = useRef(0);
+  const brand = data?.shop.brand || data?.shop.name || "";
   const shop = brand || "la barbería";
+  const templates = data?.templates ?? { confirm: "", remind: "", reschedule: "", address: "" };
+  const showError = useCallback((text: string) => setNotice({ ok: false, text }), []);
+  const showNotice = useCallback((text: string) => setNotice({ ok: true, text }), []);
 
   const signOut = useCallback(() => { storeToken(""); tellApp({ type: "logout" }); setData(null); setState("login"); }, []);
 
@@ -479,7 +599,7 @@ export default function BarberApp({ brand, templates }: { brand: string; templat
 
   if (state === "loading") return <main className="bp-auth"><p className="bp-muted" role="status">Cargando tu agenda…</p></main>;
   if (state === "error") return <main className="bp-auth"><div className="bp-auth-card"><p>No pudimos cargar el portal. Revisa tu conexión.</p><button type="button" className="bp-btn primary" onClick={() => { setState("loading"); void load(); }}>Reintentar</button></div></main>;
-  if (state === "login" || !data) return <Auth brand={brand} onDone={(next) => { setData(next); latest.current = next.latestId; setState("ready"); }} />;
+  if (state === "login" || !data) return <Auth onDone={(next) => { setData(next); latest.current = next.latestId; setState("ready"); }} />;
 
   const webNotifications = !appMode() && typeof window !== "undefined" && "Notification" in window && Notification.permission === "default";
 
@@ -496,15 +616,18 @@ export default function BarberApp({ brand, templates }: { brand: string; templat
           <button type="button" className="bp-icon-btn light" aria-label="Salir" onClick={() => { void call("logout").then(signOut); }}><LogOut size={17} /></button>
         </div>
       </header>
+      {data.shop.suspended && <p className="bp-banner warn">La página de {shop} está suspendida: por ahora los clientes no pueden reservar. Habla con el dueño del local.</p>}
       {webNotifications && <button type="button" className="bp-banner" onClick={() => { void Notification.requestPermission().then(() => setFresh((value) => value)); }}><Bell size={15} /> Activar avisos de reservas nuevas en este navegador (mientras el portal esté abierto)</button>}
       <main className="bp-main">
         {tab === "agenda" && <Agenda data={data} busy={busy} act={act} onReceipt={openReceipt} shop={shop} templates={templates} />}
+        {tab === "clients" && <Clients data={data} onError={showError} onNotice={showNotice} />}
         {tab === "hours" && <Hours key={`${data.profile.id}-${JSON.stringify(data.profile.schedule)}`} data={data} busy={busy} act={act} />}
         {tab === "stats" && data.stats && <StatsView stats={data.stats} />}
-        {tab === "profile" && <><ProfileForm data={data} busy={busy} act={act} onError={(text) => setNotice({ ok: false, text })} /><PasswordForm busy={busy} act={act} /></>}
+        {tab === "profile" && <><DepositForm key={`deposit-${data.profile.depositAmount}`} data={data} busy={busy} act={act} /><ProfileForm data={data} busy={busy} act={act} onError={showError} /><PasswordForm busy={busy} act={act} /></>}
       </main>
       <nav className="bp-tabbar" aria-label="Secciones">
         <button type="button" className={tab === "agenda" ? "active" : ""} onClick={() => { setTab("agenda"); setFresh(0); }}><CalendarDays size={20} /><span>Agenda</span></button>
+        <button type="button" className={tab === "clients" ? "active" : ""} onClick={() => setTab("clients")}><Users size={20} /><span>Clientes</span></button>
         <button type="button" className={tab === "hours" ? "active" : ""} onClick={() => setTab("hours")}><Clock3 size={20} /><span>Horario</span></button>
         <button type="button" className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}><BarChart3 size={20} /><span>Cifras</span></button>
         <button type="button" className={tab === "profile" ? "active" : ""} onClick={() => setTab("profile")}><UserRound size={20} /><span>Perfil</span></button>
