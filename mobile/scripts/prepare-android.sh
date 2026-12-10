@@ -33,4 +33,12 @@ grep -q "POST_NOTIFICATIONS" "$MANIFEST" || sed -i 's#<uses-permission android:n
 GRADLE="android/app/build.gradle"
 grep -q "background-runner/android/src/main/libs" "$GRADLE" || sed -i "s#dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'#dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'\n        dirs '../../node_modules/@capacitor/background-runner/android/src/main/libs', 'libs'#" "$GRADLE"
 grep -n "background-runner" "$GRADLE" || { echo "Could not add the background-runner library path to $GRADLE" >&2; exit 1; }
+# 4. Firebase (native push): the app module applies the google-services plugin only when this file exists.
+if [ -f google-services.json ]; then
+  cp google-services.json android/app/google-services.json
+  echo "google-services.json added: native push ON."
+else
+  rm -f android/app/google-services.json
+  echo "No google-services.json: native push OFF (the app keeps its own checks)."
+fi
 echo "Android project prepared."

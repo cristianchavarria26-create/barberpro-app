@@ -1439,3 +1439,20 @@ textarea:focus-visible{outline:2px solid var(--gold-deep);outline-offset:3px}
 .super-tools label{display:grid;gap:4px;font-size:12px}
 .super-tools input,.super-tools select{min-height:36px;border-radius:8px;border:1px solid color-mix(in srgb,var(--dark) 18%,var(--paper));font:inherit;padding:0 8px;max-width:160px}
 @media (max-width:640px){.super-stats{grid-template-columns:repeat(2,1fr)}}
+
+/* Deposits with the shop's own Mercado Pago (booking modal) */
+.mp-box .mp-actions{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.mp-box .mp-actions .receipt-change{font-size:11px}
+.deposit-note.mp-or{margin:-8px 0 10px;font-weight:600}
+@media(max-width:600px){.mp-box .mp-actions{width:100%;align-items:stretch}}
+/* Barber app: WhatsApp confirmation sent */
+.bp-wa-sent{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#2f8a4f;margin:4px 0}
+/* Admin: Mercado Pago panel */
+.mp-connected{display:flex;align-items:center;gap:8px;margin:10px 0;color:#2f7a45}
+.mp-mode{border:0;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:6px}
+.mp-mode legend{font-weight:700;margin-bottom:6px}
+.mp-mode label{display:flex;align-items:center;gap:8px;font-weight:500}
+.mp-steps{padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.mp-recent{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.mp-recent li{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid rgba(0,0,0,.08);padding-bottom:6px;font-size:13px}
+.mp-status.approved{color:#2f7a45}.mp-status.rejected,.mp-status.refunded{color:#a23b2a}

@@ -35,6 +35,10 @@ La barbería de demostración se copió una sola vez desde las tablas antiguas c
 | `bp_blocks` | Cierres del local (`barber_id` null) y días libres de cada barbero | `shop_id` |
 | `bp_subscriptions` | Cobro de cada barbería (una fila por barbería): `plan`, `manual_status` (estado fijado a mano / barbería exenta), `trial_ends_at`, `paid_until`, suscripción de Mercado Pago (`mp_preapproval_id`, `mp_status`, `mp_plan`, `payer_email`, `authorized_at`, `next_charge_at`, `cancelled_at`, `checked_at`) | `shop_id` (clave) |
 | `bp_payments` | Pagos de la suscripción: cobros de Mercado Pago (aprobados o rechazados, `mp_ref` único = id del cobro) y transferencias marcadas en `/super` (`source = 'manual'`), con monto, plan y `period_until` | `shop_id` |
+| `bp_shop_mp` | Mercado Pago **propio de cada barbería** para abonos: `token_enc` (Access Token cifrado AES-256-GCM, nunca sale del servidor), `public_key`, `mp_user_id`, `nickname`, `live`, `mode` (`mp` / `both`) | `shop_id` (clave, y dato asociado del cifrado) |
+| `bp_deposit_payments` | Abonos pagados (o iniciados) con Mercado Pago: reserva, preferencia, `mp_payment_id` único, estado, monto | `shop_id` + reserva |
+| `bp_barber_devices` | Teléfonos de cada barbero para push nativo (token FCM único) | `shop_id` + barbero |
+| `bp_booking_confirmations` | Cuándo el barbero envió la confirmación por WhatsApp de una reserva | `shop_id` + reserva |
 | `bp_login_codes` | Códigos de 6 dígitos (club, registro/recuperación de dueños y barberos); solo el hash, clave = propósito + barbería + hash del correo | `shop_id` |
 
 `bp_shops.plan_status` sigue siendo el estado que leen todas las páginas; `src/lib/billing.ts` lo mantiene al día con
@@ -263,4 +267,48 @@ create table if not exists bp_payments (
   );
 create unique index if not exists bp_payments_mp_ref_key on bp_payments (mp_ref) where mp_ref is not null;
 create index if not exists bp_payments_shop_idx on bp_payments (shop_id, paid_at desc);
+create table if not exists bp_shop_mp (
+  shop_id integer primary key references bp_shops(id) on delete cascade,
+  token_enc text not null,
+  public_key varchar(120) not null default '',
+  mp_user_id varchar(40) not null default '',
+  nickname varchar(120) not null default '',
+  live boolean not null default true,
+  mode varchar(12) not null default 'both',
+  connected_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create table if not exists bp_deposit_payments (
+  id serial primary key,
+  shop_id integer not null references bp_shops(id) on delete cascade,
+  appointment_id integer not null references bp_appointments(id) on delete cascade,
+  preference_id varchar(80),
+  mp_payment_id varchar(40),
+  mp_user_id varchar(40) not null default '',
+  status varchar(20) not null default 'created',
+  amount integer not null default 0,
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists bp_deposit_payments_mp_key on bp_deposit_payments (mp_payment_id) where mp_payment_id is not null;
+create index if not exists bp_deposit_payments_appt_idx on bp_deposit_payments (shop_id, appointment_id);
+create table if not exists bp_barber_devices (
+  id serial primary key,
+  shop_id integer not null references bp_shops(id) on delete cascade,
+  barber_id integer not null references bp_barbers(id) on delete cascade,
+  token varchar(512) not null,
+  platform varchar(20) not null default 'android',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint bp_barber_devices_token_key unique (token)
+);
+create index if not exists bp_barber_devices_barber_idx on bp_barber_devices (shop_id, barber_id);
+create table if not exists bp_booking_confirmations (
+  appointment_id integer primary key references bp_appointments(id) on delete cascade,
+  shop_id integer not null references bp_shops(id) on delete cascade,
+  barber_id integer not null,
+  channel varchar(20) not null default 'whatsapp',
+  confirmed_at timestamptz not null default now()
+);
 ```

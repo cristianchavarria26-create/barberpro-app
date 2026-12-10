@@ -29,6 +29,9 @@ addEventListener("configure", function (resolve, reject, args) {
     var details = args || {};
     if (typeof details.url === "string") CapacitorKV.set("url", details.url);
     if (typeof details.token === "string") CapacitorKV.set("token", details.token);
+    // With native push (Firebase) working, Android already shows each reservation: this check then only
+    // keeps track of the last reservation, so nothing is announced twice.
+    if (details.push !== undefined) CapacitorKV.set("push", details.push ? "1" : "");
     if (details.latestId !== undefined && details.latestId !== null) {
       var current = Number(kvGet("latestId") || 0);
       if (details.reset || Number(details.latestId) > current) CapacitorKV.set("latestId", String(Number(details.latestId)));
@@ -51,7 +54,7 @@ addEventListener("checkBookings", async function (resolve, reject) {
     var data = await response.json();
     var latest = Number(data.latestId || after);
     // The very first check only learns where we are, so old reservations are not announced.
-    if (after > 0 && data.bookings && data.bookings.length) {
+    if (after > 0 && kvGet("push") !== "1" && data.bookings && data.bookings.length) {
       var list = [];
       for (var i = 0; i < data.bookings.length; i++) {
         var item = data.bookings[i];

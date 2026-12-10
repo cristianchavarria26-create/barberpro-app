@@ -15,6 +15,7 @@ import { resolveSiteConfig } from "@/lib/site-config";
 import { monthStats, shopOverview } from "@/lib/stats";
 import { barbersWithAccount } from "@/lib/barber-auth";
 import * as billing from "@/lib/billing";
+import * as shopMp from "@/lib/shop-mp";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,7 @@ async function panelData(owner: auth.Owner) {
   ]);
   if (!settings) return { state: "noshop", email: owner.email, isSuperAdmin: owner.isSuperAdmin };
   const extra = resolveSiteConfig(settings.clubConfig);
-  const [latestId, withAccount, plan] = await Promise.all([club.latestAppointmentId(shopId), barbersWithAccount(shopId, barberRows), billing.billingInfo(shopId)]);
+  const [latestId, withAccount, plan, mercadoPago] = await Promise.all([club.latestAppointmentId(shopId), barbersWithAccount(shopId, barberRows), billing.billingInfo(shopId), shopMp.mpStatus(shopId).catch(() => null)]);
   return {
     state: "ready",
     email: owner.email,
@@ -69,6 +70,8 @@ async function panelData(owner: auth.Owner) {
     // The status is read again with the billing data, in case a check just changed it.
     shop: { ...owner.shop, planStatus: plan.status },
     billing: plan,
+    // The shop's own Mercado Pago for deposits: account name and mode only, never the token.
+    mercadoPago,
     // Device subscriptions stay on the server; the panel only needs to know how many there are.
     settings: { ...settings, clubConfig: resolveClubConfig(settings.clubConfig), siteConfig: { ...extra, push: [] } },
     pushDevices: extra.push.length,
@@ -203,6 +206,26 @@ export async function POST(request: Request) {
         await refreshBilling(shopId, 10_000);
         return json({ ok: true, billing: await billing.billingInfo(shopId) });
       }
+      // ——— The shop's own Mercado Pago for deposits (never the platform's MP_ACCESS_TOKEN) ———
+      case "mpVerify": {
+        if (!ipAllowed(`mp-verify:${shopId}`, 30)) return json({ ok: false, error: "Demasiados intentos. Espera un rato." }, 429);
+        const account = await shopMp.whoIs(String(input.token ?? ""));
+        return json({ ok: true, nickname: account.nickname, mpUserId: account.id, live: account.live });
+      }
+      case "mpConnect": {
+        if (!ipAllowed(`mp-verify:${shopId}`, 30)) return json({ ok: false, error: "Demasiados intentos. Espera un rato." }, 429);
+        const account = await shopMp.connectMp(shopId, input);
+        return json({ ok: true, nickname: account.nickname });
+      }
+      case "mpRecheck": {
+        const account = await shopMp.recheckMp(shopId);
+        return json({ ok: true, nickname: account.nickname });
+      }
+      case "mpMode":
+        return (await shopMp.setMpMode(shopId, body.mode)) ? json({ ok: true }) : json({ ok: false, error: "Primero conecta tu cuenta de Mercado Pago." }, 400);
+      case "mpDisconnect":
+        await shopMp.disconnectMp(shopId);
+        return json({ ok: true });
       case "stats": {
         const stats = await monthStats(shopId, body.month);
         return stats ? json({ ok: true, ...stats }) : json({ ok: false, error: "Ese mes no es válido." }, 400);
@@ -268,6 +291,8 @@ export async function POST(request: Request) {
         return json({ ok: false, error: "Solicitud no válida." }, 400);
     }
   } catch (error) {
+    if (error instanceof shopMp.ShopMpError && error.status < 500 && error.status > 0 && !error.message.startsWith("Mercado Pago ")) return json({ ok: false, error: error.message }, error.status);
+    if (error instanceof shopMp.ShopMpError) return json({ ok: false, error: "No pudimos hablar con Mercado Pago. Inténtalo de nuevo en un momento." }, 502);
     console.error("Admin action error:", error);
     return json({ ok: false, error: "El servidor tuvo un problema al procesar la solicitud. Inténtalo de nuevo." }, 503);
   }

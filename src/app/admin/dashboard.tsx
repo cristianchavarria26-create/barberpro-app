@@ -3,13 +3,14 @@
 import { useCallback, useState, useTransition, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Ban, BellRing, CalendarDays, Camera, Clock3, CreditCard, Crown, ExternalLink, LogOut, MapPin, Palette, Pencil, Plus, Scissors, Star, Trash2, TrendingUp, Users } from "lucide-react";
+import { Ban, BellRing, CalendarDays, Camera, Clock3, CreditCard, Crown, ExternalLink, LogOut, MapPin, Palette, Pencil, Plus, Scissors, Star, Trash2, TrendingUp, Users, Wallet } from "lucide-react";
 import AlertsPanel from "./alerts-panel";
 import { adminCall, setToken, type Result } from "./api";
 import ClubPanel from "./club-panel";
 import { GalleryPanel, SocialPanel } from "./gallery-panel";
 import { LiveAlerts, useLiveBookings } from "./live-alerts";
 import BillingPanel, { billingLine, type Billing } from "./billing-panel";
+import MercadoPagoPanel, { type ShopMercadoPago } from "./mp-panel";
 import BlocksPanel, { type AdminBlock } from "./blocks-panel";
 import BrandPanel from "./brand-panel";
 import { PhotoPicker } from "./photo-picker";
@@ -31,14 +32,16 @@ export type Overview = {
   upcoming: number;
   receiptsToReview: number;
   depositsWaiting: number;
+  depositsMp: number;
   perBarber: { barberId: number; today: number; week: number; upcoming: number }[];
-  latest: { id: number; barberName: string; serviceName: string; date: string; time: string; status: string; createdAt: string }[];
+  latest: { id: number; barberName: string; serviceName: string; date: string; time: string; status: string; createdAt: string; depositAmount: number; depositPaid: boolean; hasReceipt: boolean; depositMp: boolean }[];
 };
 export type AdminData = {
   email: string;
   isSuperAdmin: boolean;
   shop: { id: number; slug: string; name: string; planStatus: "active" | "trial" | "suspended" };
   billing: Billing;
+  mercadoPago: ShopMercadoPago | null;
   settings: SiteSettings;
   services: AdminService[];
   barbers: AdminBarber[];
@@ -52,6 +55,10 @@ export type AdminData = {
   pushDevices: number;
   latestAppointmentId: number;
 };
+
+/** How a reservation's deposit stands: paid with Mercado Pago, receipt uploaded, marked as received, or pending. */
+const depositLabel = (item: { depositPaid: boolean; hasReceipt: boolean; depositMp: boolean }) =>
+  item.depositMp ? "pagado con Mercado Pago" : item.depositPaid ? "recibido" : item.hasReceipt ? "comprobante por revisar" : "pendiente";
 
 const saveService = (input: object) => adminCall("saveService", { input });
 const deleteService = (id: number) => adminCall("deleteService", { id });
@@ -71,6 +78,7 @@ const TABS = [
   { id: "servicios", label: "Servicios y precios", icon: Scissors, help: "Cambia nombres, precios y duración. Los cambios se ven en el sitio al guardar." },
   { id: "barberos", label: "Equipo", icon: Users, help: "Agrega o quita personas del equipo y escribe el correo con que cada una puede crear su cuenta en la app BarberPro Barberos (o en /barbero). Su perfil, foto, horario, datos para el abono y su agenda los maneja cada barbero en su app." },
   { id: "horarios", label: "Horarios", icon: Clock3, help: "Define qué días abre el local y a qué hora. Es el horario de los barberos que no tienen uno propio (cada uno puede definir el suyo en su app)." },
+  { id: "mercadopago", label: "Mercado Pago", icon: Wallet, help: "Conecta tu propia cuenta de Mercado Pago para que tus clientes paguen el abono con tarjeta y el dinero llegue directo a ti." },
   { id: "local", label: "Dirección y abono", icon: MapPin, help: "Los datos de contacto del local y el abono general. Cada barbero puede cambiar su propio abono (o no pedirlo) desde su app." },
   { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio y la galería de cortes. La foto de cada barbero la sube él desde su app." },
   { id: "textos", label: "Textos", icon: Pencil, help: "Todo lo que se lee en el sitio. Cambia lo que quieras y guarda; un texto vacío simplemente no se muestra." },
@@ -109,7 +117,7 @@ function Summary({ overview, barbers, mailOn }: { overview: Overview; barbers: A
         <div className="stat-card"><span>Reservas hoy</span><strong>{overview.today}</strong><small>Sin contar las canceladas</small></div>
         <div className="stat-card"><span>Próximos 7 días</span><strong>{overview.week}</strong><small>Incluye hoy</small></div>
         <div className="stat-card"><span>Todas las próximas</span><strong>{overview.upcoming}</strong><small>Desde hoy en adelante</small></div>
-        <div className="stat-card"><span>Abonos por revisar</span><strong>{overview.receiptsToReview}</strong><small>{overview.depositsWaiting} sin comprobante aún · los revisa cada barbero</small></div>
+        <div className="stat-card"><span>Abonos por revisar</span><strong>{overview.receiptsToReview}</strong><small>{overview.depositsWaiting} sin comprobante aún{overview.depositsMp ? ` · ${overview.depositsMp} pagados con Mercado Pago` : ""} · los revisa cada barbero</small></div>
       </div>
       <div className="admin-card">
         <h2>Por barbero</h2>
@@ -130,7 +138,7 @@ function Summary({ overview, barbers, mailOn }: { overview: Overview; barbers: A
           {overview.latest.map((item) => (
             <li key={item.id} className={item.status === "cancelled" ? "is-cancelled" : ""}>
               <strong>Nueva reserva con {item.barberName.split(" ")[0]}, {when(item.date, item.time)}</strong>
-              <span>{item.serviceName}{item.status === "cancelled" ? " · cancelada" : ""}</span>
+              <span>{item.serviceName}{item.status === "cancelled" ? " · cancelada" : ""}{item.depositAmount > 0 && item.status !== "cancelled" ? ` · abono ${depositLabel(item)}` : ""}</span>
             </li>
           ))}
         </ul>
@@ -565,6 +573,7 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
         {tab === "bloqueos" && <BlocksPanel blocks={data.blocks} barbers={barbers} slots={data.slots} today={today} run={run} pending={pending} />}
         {tab === "estadisticas" && <StatsPanel today={today} />}
         {tab === "resenas" && <ReviewsPanel reviews={data.reviews} run={run} pending={pending} />}
+        {tab === "mercadopago" && <MercadoPagoPanel mp={data.mercadoPago} run={run} pending={pending} onError={showError} />}
         {tab === "plan" && <BillingPanel billing={data.billing} email={email} run={run} pending={pending} onReload={onReload} onError={showError} />}
         {tab === "apariencia" && <BrandPanel saved={settings.theme} brandName={brandName} brandTagline={resolveTexts(settings.texts).brandTagline} run={run} pending={pending} onError={showError} />}
       </main>

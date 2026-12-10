@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, gte, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { appointments, barbers, blocks, clientNotes, images } from "@/db/schema";
+import { appointments, barbers, blocks, bookingConfirmations, clientNotes, images } from "@/db/schema";
+import { depositMpPaidSql } from "@/lib/shop-mp";
 import { addDays, isValidDate, isValidTime, resolveBarberSchedule, timeToMinutes, todayInChile, type DaySchedule } from "@/lib/booking";
 import { brandOf, getSettings } from "@/lib/data";
 import { resolveTexts } from "@/lib/texts";
@@ -35,6 +36,10 @@ const bookingColumns = {
   customerPhone: appointments.customerPhone,
   customerEmail: appointments.customerEmail,
   hasReceipt: sql<boolean>`${appointments.receiptImageId} is not null`,
+  // Deposit paid with the shop's Mercado Pago (verified with Mercado Pago's API).
+  depositMp: depositMpPaidSql,
+  // When the barber sent the WhatsApp confirmation ("Confirmar por WhatsApp"), or null.
+  waConfirmedAt: sql<string | null>`(select to_char(bc.confirmed_at at time zone 'America/Santiago', 'YYYY-MM-DD"T"HH24:MI') from bp_booking_confirmations bc where bc.appointment_id = "bp_appointments"."id" and bc.shop_id = "bp_appointments"."shop_id")`,
   club: sql<boolean>`${appointments.clubMemberId} is not null`,
   note: appointments.note,
   createdAt: appointments.createdAt,
@@ -130,6 +135,19 @@ export async function setStatus(barber: BarberRow, idInput: unknown, statusInput
   if (row.status === "cancelled" && status !== "cancelled") return fail("Esa reserva fue cancelada; la hora ya quedó libre para otros clientes.");
   if ((status === "attended" || status === "no_show") && row.date > todayInChile()) return fail("Solo puedes marcar asistencia el día de la reserva o después.");
   await db.update(appointments).set({ status }).where(and(eq(appointments.id, id!), own(barber)));
+  return OK;
+}
+
+/** The barber pressed "Confirmar por WhatsApp" on one of their own reservations: remember when. */
+export async function markWhatsAppConfirmed(barber: BarberRow, idInput: unknown): Promise<Result> {
+  const id = toId(idInput);
+  const [row] = id ? await db.select({ status: appointments.status }).from(appointments).where(and(eq(appointments.id, id), own(barber))) : [];
+  if (!row) return fail("Esa reserva no es tuya o ya no existe.");
+  if (row.status === "cancelled") return fail("Esa reserva fue cancelada.");
+  await db
+    .insert(bookingConfirmations)
+    .values({ appointmentId: id!, shopId: barber.shopId, barberId: barber.id, channel: "whatsapp", confirmedAt: new Date() })
+    .onConflictDoUpdate({ target: bookingConfirmations.appointmentId, set: { confirmedAt: new Date() }, where: sql`${bookingConfirmations.shopId} = ${barber.shopId}` });
   return OK;
 }
 

@@ -57,6 +57,9 @@ function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers,
   const [modalSelection, setModalSelection] = useState<Selection | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [resume, setResume] = useState<Pending | null>(null);
+  // Back from Mercado Pago (/<slug>?abono_mp=<id>): that reservation reopens and its deposit is checked.
+  const [mpReturnId] = useState(() => (typeof window === "undefined" ? 0 : Number(new URLSearchParams(window.location.search).get("abono_mp")) || 0));
+  const [mpDismissed, setMpDismissed] = useState(false);
   // The signed-in club member (read from the server on load), and the club window when it is open.
   const [member, setMember] = useState<ClubView | null>(null);
   const [clubOpen, setClubOpen] = useState<ClubState | null>(null);
@@ -73,11 +76,19 @@ function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers,
     return () => controller.abort();
   }, [club.enabled, slug]);
   const closeBooking = useCallback(() => setModalSelection(null), []);
-  const closeResume = useCallback(() => setResume(null), []);
+  const closeResume = useCallback(() => { setResume(null); setMpDismissed(true); }, []);
   const closeClub = useCallback(() => setClubOpen(null), []);
   // A reservation made on this device whose payment screenshot was not uploaded yet.
   const pendingRaw = useSyncExternalStore(subscribePending, readPending, () => null);
   const pending = useMemo(() => parsePending(pendingRaw, today), [pendingRaw, today]);
+  const mpResume = !mpDismissed && pending && pending.confirmation.id === mpReturnId ? pending : null;
+  const activeResume = resume ?? mpResume;
+  useEffect(() => {
+    if (!mpReturnId) return;
+    const params = new URLSearchParams(window.location.search);
+    for (const key of ["abono_mp", "mp", "collection_id", "collection_status", "payment_id", "status", "external_reference", "payment_type", "merchant_order_id", "preference_id", "site_id", "processing_mode", "merchant_account_id"]) params.delete(key);
+    window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}`);
+  }, [mpReturnId]);
   const canBook = services.length > 0 && barbers.length > 0;
   const hours = scheduleSummary(settings.schedule);
   const place = `${settings.commune}, ${settings.city}`;
@@ -118,7 +129,7 @@ function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers,
         {menuOpen && <nav className="mobile-nav" id="mobile-navigation" aria-label="Navegación móvil">{nav.map(([href, label]) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}{club.enabled && <button type="button" className="mobile-club-btn" onClick={() => openClub("join")}><Crown size={15} aria-hidden="true" /> {member ? "MI TARJETA DEL CLUB" : club.headerButton}</button>}<button className="button" disabled={!canBook} onClick={() => openBooking()}>{t.bookShort} <ArrowRight size={16} /></button></nav>}
       </header>
 
-      {pending && !resume && !modalSelection && <div className="pending-bar" role="status"><div className="shell pending-inner"><span>{t.pendingBanner}</span><button className="button button-dark" onClick={() => setResume(pending)}>{t.receiptButton} <ArrowRight size={15} /></button></div></div>}
+      {pending && !activeResume && !modalSelection && <div className="pending-bar" role="status"><div className="shell pending-inner"><span>{t.pendingBanner}</span><button className="button button-dark" onClick={() => setResume(pending)}>{pending.confirmation.mp ? "PAGAR ABONO" : t.receiptButton} <ArrowRight size={15} /></button></div></div>}
 
       <section className="hero" id="contenido" aria-label={`Bienvenido a ${brandFull}`}>
         <div className="hero-image" style={{ backgroundImage: `url("${settings.heroImage}")` }} />
@@ -196,7 +207,7 @@ function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers,
       <section className="final-cta"><div className="shell final-cta-inner" data-reveal><div>{t.ctaKicker && <p>{t.ctaKicker} <span>✳</span></p>}<h2>{t.ctaTitle}</h2></div><button className="button button-dark" disabled={!canBook} onClick={() => openBooking()}>{t.bookLong} <ArrowUpRight size={18} /></button></div></section>
       <footer className="site-footer"><div className="shell"><div className="footer-main"><div className="footer-brand"><Brand name={t.brandName} tagline={t.brandTagline} logo={theme.logo} logoText={theme.logoText} /><p>{t.footerLine1}{t.footerLine1 && t.footerLine2 && <br />}{t.footerLine2}</p></div><div className="footer-col"><strong>{t.footerExplore}</strong>{t.footerLink1 && <a href="#servicios">{t.footerLink1}</a>}{t.footerLink2 && <a href="#club">{t.footerLink2}</a>}{t.footerLink3 && <a href="#equipo">{t.footerLink3}</a>}{club.enabled && <a href="#unete-al-club">{club.headerButton.charAt(0) + club.headerButton.slice(1).toLowerCase()}</a>}</div><div className="footer-col"><strong>{t.footerFind}</strong><a href="#contacto">{settings.address}, {settings.commune}</a><a href={phoneHref}>{settings.phone}</a><a href={`mailto:${settings.email}`}>{settings.email}</a></div>{socialLinks.length > 0 && <div className="footer-col footer-social"><strong>{t.footerFollow}</strong>{socialLinks.map(([key, label]) => <a key={key} href={social[key]} target="_blank" rel="noopener noreferrer me"><Camera size={18} /> {key === "instagram" && t.footerSocial ? t.footerSocial : label} <ArrowUpRight size={14} /></a>)}</div>}</div><div className="footer-bottom"><span>{t.footerRights}</span><Link href="/admin" className="footer-admin">ADMINISTRACIÓN</Link></div></div></footer>
       {modalSelection && <BookingModal selection={modalSelection} services={services} barbers={barbers} settings={settings} texts={t} member={memberDetails} clubEnabled={club.enabled} onJoinClub={(prefill) => openClub("join", prefill)} onClose={closeBooking} />}
-      {resume && !modalSelection && <BookingModal selection={selection} resume={resume} services={services} barbers={barbers} settings={settings} texts={t} onClose={closeResume} />}
+      {activeResume && !modalSelection && <BookingModal selection={selection} resume={activeResume} mpReturn={!resume && Boolean(mpResume)} services={services} barbers={barbers} settings={settings} texts={t} onClose={closeResume} />}
       {clubOpen && club.enabled && (
         <ClubModal
           config={club}
@@ -211,9 +222,9 @@ function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers,
         />
       )}
       {advisorOpen && advisorOn && <AdvisorDialog endpoint={aiAdvisor.endpoint} services={services} texts={t} onClose={closeAdvisor} onBook={(booking) => openBooking({ serviceId: booking.serviceId, note: booking.note })} />}
-      <FloatingWhatsApp phone={settings.phone} message={fill(t.waFloat, { marca: brandFull })} hidden={Boolean(modalSelection || resume || clubOpen || advisorOpen)} />
+      <FloatingWhatsApp phone={settings.phone} message={fill(t.waFloat, { marca: brandFull })} hidden={Boolean(modalSelection || activeResume || clubOpen || advisorOpen)} />
       {/* Phones: the three things people come for, always at thumb's reach. */}
-      <nav className={`mobile-actions ${modalSelection || resume || clubOpen || advisorOpen ? "is-hidden" : ""}`} aria-label="Acciones rápidas">
+      <nav className={`mobile-actions ${modalSelection || activeResume || clubOpen || advisorOpen ? "is-hidden" : ""}`} aria-label="Acciones rápidas">
         <button type="button" className="mobile-action primary" disabled={!canBook} onClick={() => openBooking()}><CalendarDays size={18} aria-hidden="true" /><span>{t.mobileBook}</span></button>
         {whatsappLink(settings.phone, "") && <a className="mobile-action" href={whatsappLink(settings.phone, fill(t.waFloat, { marca: brandFull }))} target="_blank" rel="noopener noreferrer"><WhatsAppIcon size={18} /><span>{t.mobileWhatsapp}</span></a>}
         <a className="mobile-action" href={mapHref} target="_blank" rel="noopener noreferrer"><MapPin size={18} aria-hidden="true" /><span>{t.mobileMap}</span></a>

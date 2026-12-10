@@ -125,6 +125,28 @@ reserva sigue transfiriéndose directo al barbero o al local.
    `subscription_authorized_payment`) y **Pagos** (`payment`). Guardar y copiar la **clave secreta** a `MP_WEBHOOK_SECRET`.
 5. Sin `MP_ACCESS_TOKEN` el botón dice **"Pagos aún no configurados"** y todo lo demás funciona (transferencias en `/super`).
 
+## Abonos con Mercado Pago de cada barbería
+
+Distinto de la suscripción: aquí el dinero va a la **cuenta de Mercado Pago del dueño**, nunca a la de BarberPro, y
+`MP_ACCESS_TOKEN` no se usa.
+
+1. En `/admin` › **Mercado Pago** el dueño pega su **Access Token de producción** (y, si quiere, la Public Key), toca
+   **Verificar** (BarberPro consulta `GET /users/me` con ese token y muestra el nombre de la cuenta; debe ser de Chile) y
+   **Conectar**. El token se guarda cifrado (`bp_shop_mp`, AES-256-GCM con la barbería como dato asociado) y nunca vuelve
+   al navegador: el panel muestra solo "Conectado como NICK", **Verificar conexión** y **Desconectar**. El dueño elige si
+   el cliente paga **solo con Mercado Pago** o **Mercado Pago o transferencia + pantallazo**.
+2. Al reservar con abono (> $0), la confirmación muestra **"Pagar $X con Mercado Pago"**: `POST /api/appointments/abono-mp`
+   (con el token de la reserva que solo recibió ese navegador) crea una preferencia de Checkout Pro **con el token de esa
+   barbería**: `external_reference` = id de la reserva, `back_urls` → `/<slug>?abono_mp=<id>`,
+   `notification_url` → `/api/mp/abono-webhook?shop=<slug>`, `binary_mode`.
+3. Al volver y con cada aviso, el pago se **lee de nuevo en Mercado Pago con el token de esa barbería** y solo cuenta si
+   está aprobado, en CLP, por al menos el abono, cobrado por la cuenta conectada y con `external_reference` = una reserva
+   de esa barbería. Entonces la reserva queda con el abono pagado (`bp_deposit_payments` + `deposit_paid`) y el barbero
+   recibe un push "Abono pagado con Mercado Pago".
+4. El barbero ve en su agenda **pagado con Mercado Pago / recibido / comprobante por revisar / pendiente**; el dueño ve
+   el estado en Resumen y los últimos abonos en la pestaña Mercado Pago. Sin Mercado Pago conectado todo sigue con
+   transferencia + pantallazo.
+
 Pruebas: `node scripts/billing-unit-test.mjs` (reglas, precios, firma) y `scripts/billing-test.mjs` (integración con un
 Mercado Pago simulado; instrucciones en el archivo).
 
@@ -143,7 +165,8 @@ Mercado Pago simulado; instrucciones en el archivo).
 | `CRON_SECRET` | No | Activa el cron diario `/api/billing/cron` (Vercel lo envía como `Authorization: Bearer`). |
 | `BILLING_CHECK_MS` | No | Cada cuánto (ms) se revisan pruebas vencidas en cada servidor (por defecto 60000; 0 en las pruebas). |
 | `MP_API_BASE` | No | Solo para pruebas: apunta a un Mercado Pago simulado. No usar en producción. |
-| `FCM_SERVICE_ACCOUNT` | No | JSON de la cuenta de servicio de Firebase, en una línea, para push nativo en la app (opcional; sin esto la app revisa sola). |
+| `FIREBASE_SERVICE_ACCOUNT` (o `FCM_SERVICE_ACCOUNT`) | No | JSON de la cuenta de servicio de Firebase (en una línea o en base64) para el **push nativo** de la app de barberos. Sin esto la app revisa sola (1 min abierta, ~15 min cerrada). |
+| `SHOP_SECRETS_KEY` | Recomendada | Clave (≥ 32 caracteres al azar, `openssl rand -base64 32`) para cifrar el Access Token de Mercado Pago de cada barbería (AES-256-GCM). Si falta, se deriva de `DATABASE_URL`; los tokens guardados así siguen leyéndose después de agregarla. Si se cambia o se borra, cada dueño debe volver a pegar su token. |
 
 El aviso por WhatsApp con CallMeBot se configura desde el panel (pestaña **Avisos**), no con variables.
 
@@ -170,7 +193,15 @@ cada minuto con la app abierta, ~15 min en segundo plano) y "Soy dueño" al pane
   **Artifacts** → `BarberPro-Barberos-APK`. Se genera con cada push a `pro-v2` o a mano (**Run workflow**). Es un APK de
   prueba (debug); para Google Play hace falta firmarlo.
 - **Compilar localmente** (Node 22, Java 21, Android SDK): `cd mobile && npm ci && npm run android:add && npm run android:debug`.
-- **Push nativo (opcional, Firebase)**: preparado pero apagado (`FCM_SERVICE_ACCOUNT` + `google-services.json`).
+- **Push nativo (Firebase Cloud Messaging)**: con Firebase configurado, cada reserva nueva (y cada abono pagado con
+  Mercado Pago) llega como notificación arriba del teléfono aunque la app esté cerrada. Necesita: un proyecto Firebase
+  con la app Android `cl.barberpro.barberos`, su `google-services.json` como secreto **`GOOGLE_SERVICES_JSON`** del
+  repositorio (el workflow lo pone en el build; sin él el APK se compila igual, con push apagado) y la cuenta de
+  servicio en **`FIREBASE_SERVICE_ACCOUNT`** en Vercel. Cada teléfono queda en `bp_barber_devices` (barbero + barbería).
+  Con push activo la app deja de duplicar avisos locales; sin él siguen las revisiones de 1 min / ~15 min.
+- **WhatsApp**: "Confirmar por WhatsApp" en la agenda abre `https://wa.me/56…` con el mensaje listo (local, servicio,
+  fecha, hora, barbero y dirección); en la app lo abre el propio Android (`@capacitor/app-launcher`). La reserva queda
+  marcada "Confirmación enviada por WhatsApp" (`bp_booking_confirmations`).
 - **Para publicar el panel del dueño en el teléfono** sin APK también sirve instalar `/admin` como app desde el navegador.
 
 ## API
