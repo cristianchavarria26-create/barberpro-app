@@ -3,7 +3,7 @@ import { clientIp, cookieRequestAllowed, preflight, reply } from "@/lib/barber-h
 import * as portal from "@/lib/barber-portal";
 import { ipAllowed, normalizeEmail, validEmail } from "@/lib/club";
 import { brandOf, getSiteData } from "@/lib/data";
-import { fcmReady, registerDevice, unregisterDevice } from "@/lib/fcm";
+import { fcmReady, registerDevice, sendBarberPush, unregisterDevice } from "@/lib/fcm";
 import { mailReady, sendBarberCode } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
@@ -149,6 +149,12 @@ export async function POST(request: Request) {
       case "registerDevice": {
         const saved = await registerDevice(barber.shopId, barber.id, String(body.token ?? ""), String(body.platform ?? "android"));
         return saved ? reply(request, { ok: true, push: fcmReady() }) : reply(request, { ok: false, error: "Ese dispositivo no es válido." }, 400);
+      }
+      case "testPush": {
+        // "Probar aviso push" in the app: sends a real Firebase notification to this barber's phones.
+        if (!ipAllowed(`barber-testpush:${barber.id}`, 10)) return reply(request, { ok: false, error: "Espera un momento antes de probar otra vez." }, 429);
+        const result = await sendBarberPush(barber.shopId, barber.id, { title: "Prueba de BarberPro", body: "Así te llegarán las reservas nuevas.", data: { kind: "test" } });
+        return reply(request, { ok: result.sent > 0, ...result });
       }
       case "unregisterDevice":
         await unregisterDevice(barber.shopId, barber.id, String(body.token ?? ""));

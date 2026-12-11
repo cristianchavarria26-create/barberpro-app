@@ -60,25 +60,37 @@ async function accessToken(account: ServiceAccount) {
   const unsigned = `${encode({ alg: "RS256", typ: "JWT" })}.${encode({ iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 })}`;
   const signature = createSign("RSA-SHA256").update(unsigned).sign(account.private_key).toString("base64url");
   const response = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${signature}` }), signal: AbortSignal.timeout(10_000) });
-  const data = (await response.json()) as { access_token?: string; expires_in?: number };
-  if (!data.access_token) throw new Error("FCM token exchange failed");
+  const data = (await response.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string; error_description?: string };
+  if (!data.access_token) throw new Error(`FCM token exchange failed: ${response.status} ${data.error ?? ""} ${data.error_description ?? ""}`.trim());
   cached = { token: data.access_token, until: Date.now() + (data.expires_in ?? 3600) * 1000, email: account.client_email };
   return cached.token;
 }
 
+export type PushResult = { sent: number; devices: number; errors: string[]; configured: boolean };
+
 /**
  * Sends a notification to every phone of one barber of one shop. Does nothing while Firebase is not
- * configured. Phones whose token Firebase no longer accepts are forgotten.
+ * configured. Phones whose token Firebase no longer accepts (unregistered / invalid) are forgotten.
+ * Every outcome is logged (counts and Firebase error codes only, never tokens) so a missing push can
+ * be traced in the Vercel logs.
  */
-export async function sendBarberPush(shopId: number, barberId: number, message: { title: string; body: string; data?: Record<string, string> }) {
+export async function sendBarberPush(shopId: number, barberId: number, message: { title: string; body: string; data?: Record<string, string> }): Promise<PushResult> {
   const account = serviceAccount();
-  if (!account) return { sent: 0 };
+  if (!account) {
+    console.warn(`FCM off: FIREBASE_SERVICE_ACCOUNT missing or invalid (shop ${shopId}, barber ${barberId})`);
+    return { sent: 0, devices: 0, errors: ["not_configured"], configured: false };
+  }
   const targets = await db.select({ id: barberDevices.id, token: barberDevices.token }).from(barberDevices).where(and(eq(barberDevices.shopId, shopId), eq(barberDevices.barberId, barberId)));
-  if (!targets.length) return { sent: 0 };
+  if (!targets.length) {
+    console.info(`FCM: shop ${shopId} barber ${barberId} has no registered phone; nothing sent`);
+    return { sent: 0, devices: 0, errors: [], configured: true };
+  }
   let sent = 0;
+  const errors: string[] = [];
   try {
     const token = await accessToken(account);
     const gone: number[] = [];
+    const data: Record<string, string> = { kind: "booking", ...(message.data ?? {}) };
     await Promise.allSettled(
       targets.map(async (target) => {
         const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
@@ -89,23 +101,34 @@ export async function sendBarberPush(shopId: number, barberId: number, message: 
             message: {
               token: target.token,
               notification: { title: message.title.slice(0, 120), body: message.body.slice(0, 240) },
-              data: { kind: "booking", ...(message.data ?? {}) },
-              android: { priority: "high", notification: { channel_id: "reservas", sound: "default", default_vibrate_timings: true } },
+              data,
+              android: {
+                priority: "high",
+                ttl: "86400s",
+                notification: { channel_id: "reservas", sound: "default", default_vibrate_timings: true, notification_priority: "PRIORITY_HIGH", visibility: "PUBLIC" },
+              },
             },
           }),
         });
-        if (response.ok) sent += 1;
-        else if (response.status === 404 || response.status === 400) {
-          const detail = (await response.json().catch(() => null)) as { error?: { status?: string } } | null;
-          if (response.status === 404 || detail?.error?.status === "INVALID_ARGUMENT") gone.push(target.id);
-        } else console.error("FCM send error:", response.status);
+        if (response.ok) {
+          sent += 1;
+          return;
+        }
+        const detail = (await response.json().catch(() => null)) as { error?: { status?: string; message?: string; details?: { errorCode?: string }[] } } | null;
+        const code = detail?.error?.details?.find((item) => item.errorCode)?.errorCode || detail?.error?.status || String(response.status);
+        errors.push(code);
+        console.error(`FCM send error (shop ${shopId}, barber ${barberId}, device ${target.id}): ${response.status} ${code} ${detail?.error?.message ?? ""}`.trim());
+        if (response.status === 404 || code === "UNREGISTERED" || (response.status === 400 && code === "INVALID_ARGUMENT" && /token/i.test(detail?.error?.message ?? ""))) gone.push(target.id);
       }),
     );
     if (gone.length) await db.delete(barberDevices).where(and(inArray(barberDevices.id, gone), eq(barberDevices.shopId, shopId)));
   } catch (error) {
-    console.error("FCM error:", error instanceof Error ? error.message : error);
+    const text = error instanceof Error ? error.message : String(error);
+    errors.push(text);
+    console.error(`FCM error (shop ${shopId}, barber ${barberId}):`, text);
   }
-  return { sent };
+  console.info(`FCM: shop ${shopId} barber ${barberId}: sent ${sent}/${targets.length}${errors.length ? ` errors ${errors.join(",")}` : ""}`);
+  return { sent, devices: targets.length, errors, configured: true };
 }
 
 /** Phones not seen for six months are dropped (called with other daily housekeeping). */
