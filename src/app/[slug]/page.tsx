@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { preload } from "react-dom";
 import Link from "next/link";
 import HomePage from "@/app/components/home-page";
+import { LegalLinks } from "@/app/components/legal";
 import { addDays, combinedSchedule, nextBookableDate, todayInChile } from "@/lib/booking";
 import { brandOf, getBlocks, loadSiteData, publicBarbers, publicSettings } from "@/lib/data";
 import { businessJsonLd, siteUrl } from "@/lib/seo";
@@ -59,6 +60,7 @@ export default async function ShopPage({ params }: Params) {
           <h1>{found.shop.name}</h1>
           <p>Esta barbería no está disponible por ahora. Vuelve a intentarlo más tarde o contáctala directamente.</p>
           <Link href="/" className="auth-back">IR A BARBERPRO</Link>
+          <LegalLinks className="footer-legal auth-legal" />
         </div>
       </main>
     );

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { BellRing, CalendarCheck, Crown, Palette, Smartphone, Users } from "lucide-react";
+import { LegalLinks } from "@/app/components/legal";
+import { LEGAL } from "@/lib/legal";
 import "./landing.css";
 
 export const metadata: Metadata = {
@@ -63,7 +65,10 @@ export default function Landing() {
         </ol>
         <Link href="/admin?crear=1" className="lp-btn">Empezar ahora</Link>
       </section>
-      <footer className="lp-foot">© {new Date().getFullYear()} BarberPro · Hecho en Chile</footer>
+      <footer className="lp-foot">
+        <LegalLinks className="lp-legal" />
+        <span>© {new Date().getFullYear()} {LEGAL.productName} · Hecho en Chile</span>
+      </footer>
     </main>
   );
 }

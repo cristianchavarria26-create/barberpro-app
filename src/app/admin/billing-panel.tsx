@@ -5,6 +5,7 @@ import { CreditCard, RefreshCw } from "lucide-react";
 import { adminCall, adminQuery } from "./api";
 import type { Run } from "./dashboard";
 import { formatCLP, type Plan } from "@/lib/plans";
+import { LegalNotice } from "@/app/components/legal";
 
 export type Billing = {
   status: string;
@@ -142,6 +143,7 @@ export default function BillingPanel({ billing, email, run, pending, onReload, o
             </article>
           ))}
         </div>
+        {!subscribed && <LegalNotice action="Al elegir y pagar un plan" className="admin-hint admin-legal" refunds />}
         {!billing.paymentsReady && !subscribed && <p className="admin-hint">Pagos aún no configurados. Mientras tanto puedes pagar por transferencia: escríbenos y activamos tu plan.</p>}
       </section>
     </>
