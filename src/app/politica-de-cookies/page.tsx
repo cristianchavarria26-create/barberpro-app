@@ -22,6 +22,9 @@ const STORAGE = [
   { name: "barberpro_barber_token", who: "Barberos, dentro de la app", why: "Mantener la sesión del barbero dentro de la app.", life: "Hasta que cierres sesión (la sesión vence a los 60 días)" },
 ];
 
+/** Key names break only after "_" or ":", never in the middle of a word. */
+const Key = ({ name }: { name: string }) => <code>{name.split(/(?<=[_:])/).map((part, index) => <span key={index}>{index > 0 && <wbr />}{part}</span>)}</code>;
+
 export default function CookiesPage() {
   const P = LEGAL.productName;
   return (
@@ -40,7 +43,7 @@ export default function CookiesPage() {
         <div className="lg-wrap">
           <table className="lg-table">
             <thead><tr><th>Nombre</th><th>Quién la recibe</th><th>Para qué</th><th>Duración</th></tr></thead>
-            <tbody>{COOKIES.map((row) => <tr key={row.name}><td><code>{row.name}</code></td><td>{row.who}</td><td>{row.why}</td><td>{row.life}</td></tr>)}</tbody>
+            <tbody>{COOKIES.map((row) => <tr key={row.name}><td><Key name={row.name} /></td><td>{row.who}</td><td>{row.why}</td><td>{row.life}</td></tr>)}</tbody>
           </table>
         </div>
       </Section>
@@ -49,7 +52,7 @@ export default function CookiesPage() {
         <div className="lg-wrap">
           <table className="lg-table">
             <thead><tr><th>Nombre</th><th>Quién</th><th>Para qué</th><th>Duración</th></tr></thead>
-            <tbody>{STORAGE.map((row) => <tr key={row.name}><td><code>{row.name}</code></td><td>{row.who}</td><td>{row.why}</td><td>{row.life}</td></tr>)}</tbody>
+            <tbody>{STORAGE.map((row) => <tr key={row.name}><td><Key name={row.name} /></td><td>{row.who}</td><td>{row.why}</td><td>{row.life}</td></tr>)}</tbody>
           </table>
         </div>
         <p>La app {P} para Android guarda en el teléfono, con el mismo fin, la dirección del servidor, la sesión del barbero y el número del último aviso recibido. Si el dueño activa los avisos en el navegador, el panel instala un <em>service worker</em> para poder mostrar esas notificaciones.</p>

@@ -18,7 +18,7 @@
 .lg-table{width:100%;border-collapse:collapse;margin:6px 0 14px;font-size:14px}
 .lg-table th,.lg-table td{text-align:left;vertical-align:top;padding:10px 8px;border-bottom:1px solid #2e2f28;color:#d9d6cc;line-height:1.5}
 .lg-table th{color:#f3f1ea;font-weight:700;font-size:13px;letter-spacing:.04em}
-.lg-table code{font-size:12.5px;background:#26271f;padding:1px 5px;border-radius:4px;word-break:break-all}
+.lg-table code{font-size:12.5px;background:#26271f;padding:1px 5px;border-radius:4px;word-break:normal;overflow-wrap:normal}
 .lg-wrap{overflow-x:auto}
 .lg-contact{display:flex;flex-direction:column;gap:4px;margin-top:40px;padding:20px;border-radius:14px;background:#f3f1ea;color:#181915}
 .lg-contact strong{color:#181915!important}
