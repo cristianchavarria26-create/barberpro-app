@@ -3,6 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock, Scissors } from "lucide-react";
+import { LegalNotice } from "@/app/components/legal";
 
 export type AuthMode = "login" | "signup" | "forgot";
 export type AuthSubmit = { mode: AuthMode; step: "form" | "code"; name: string; shopName: string; email: string; password: string; confirm: string; code: string };
@@ -86,6 +87,7 @@ export default function AuthForm({ initial, notice, brand, onSubmit }: Props) {
               </label>
             )}
             {error && <p className="form-error" role="alert">{error}</p>}
+            {mode === "signup" && <LegalNotice action="Al crear tu barbería" className="admin-legal" refunds />}
             <button className="admin-btn primary auth-submit" disabled={pending}>
               {pending ? "Un momento..." : mode === "login" ? "Entrar" : "Enviarme el código"}
             </button>

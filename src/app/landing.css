@@ -31,3 +31,7 @@
 .lp-steps li span{color:#4a4a42;line-height:1.5}
 .lp-foot{padding:28px;text-align:center;color:#9d998e;font-size:14px}
 @media (max-width:800px){.lp-hero{grid-template-columns:1fr}.lp-hero-photo{order:-1}.lp-hero-photo img{aspect-ratio:4/3}.lp-features,.lp-steps ol{grid-template-columns:1fr}.lp-top .lp-link{display:none}}
+.lp-foot{display:flex;flex-direction:column;align-items:center;gap:10px}
+.lp-legal{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px}
+.lp-legal a{color:#c9c5ba;text-decoration:none}
+.lp-legal a:hover{color:#ddb684;text-decoration:underline}

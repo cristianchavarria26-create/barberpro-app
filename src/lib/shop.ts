@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { shops } from "@/db/schema";
 import { billingTick } from "@/lib/billing";
 import { ensureSchema } from "@/lib/schema-sync";
+import { LEGAL_SLUGS } from "@/lib/legal";
 
 // Barbershops on the platform. A shop is found by its slug (/<slug>) for public pages and public API
 // calls, and by the signed-in owner's or barber's session for everything that changes data.
@@ -17,6 +18,7 @@ export type ShopRef = { id: number; slug: string; name: string; planStatus: Plan
 export const RESERVED_SLUGS = new Set([
   "admin", "api", "app", "barbero", "barberos", "super", "superadmin", "crear", "ingresar", "login", "registro", "signup", "icons", "images", "fonts",
   "favicon.ico", "robots.txt", "sitemap.xml", "manifest.webmanifest", "_next", "static", "public", "www", "barberpro", "soporte", "ayuda", "terminos", "privacidad", "admin-sw.js",
+  ...LEGAL_SLUGS,
 ]);
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 

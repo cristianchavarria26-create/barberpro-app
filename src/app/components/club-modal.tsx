@@ -8,6 +8,7 @@ import { toClubView, type ClubView, type ClubVisit } from "@/app/components/club
 import { useDialog } from "@/app/components/use-dialog";
 import { formatDate, formatPrice } from "@/lib/booking";
 import type { ClubConfig } from "@/lib/club-config";
+import { LegalNotice } from "@/app/components/legal";
 
 export type ClubMode = "join" | "login" | "portal";
 type Props = {
@@ -216,6 +217,7 @@ export default function ClubModal({ config, brand, view, mode, prefill, onClose,
                   <button type="button" className="club-resend-btn" onClick={() => { setAuthMode(authMode === "join" ? "login" : "join"); setError(""); }}>
                     {authMode === "join" ? "¿Ya eres socio? Ingresa aquí" : "¿Primera vez? Únete gratis"}
                   </button>
+                  {authMode === "join" && <LegalNotice action="Al unirte al club" />}
                 </form>
               </>
             ) : (

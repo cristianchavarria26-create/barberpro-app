@@ -8,6 +8,7 @@ import { savePending, type Confirmation, type Pending } from "@/app/components/p
 import { addDays, formatDate, formatPrice, todayInChile, type BarberItem, type ServiceItem, type SiteSettings } from "@/lib/booking";
 import { shrinkImage } from "@/lib/shrink-image";
 import { fill, type Texts } from "@/lib/texts";
+import { LegalNotice } from "@/app/components/legal";
 
 /** What the modal opens with. `time` preselects a start time (the "next free slot" chip); `note` travels with the reservation (the AI advisor's cut). */
 export type Selection = { serviceId: number; barberId: number | "any"; date: string; time?: string; note?: string };
@@ -383,6 +384,7 @@ export default function BookingModal({ selection, services, barbers, settings, t
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="button button-dark confirm-button" type="submit" disabled={sending}>{sending ? t.modalSending : deposit > 0 ? fill(t.modalSubmitDeposit, values) : t.modalSubmit} <ArrowRight size={17} /></button>
             {deposit === 0 && t.modalNoDeposit && <p className="privacy-note">{t.modalNoDeposit}</p>}
+            <LegalNotice action="Al reservar" />
           </form>
         )}
 

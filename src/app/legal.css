@@ -1,0 +1,27 @@
+/* The legal pages (/terminos-y-condiciones, /politica-de-privacidad, /politica-de-cookies, /devoluciones).
+   They sit on the landing's frame (.lp, landing.css); .lg only styles the document itself. */
+.lg-home{text-decoration:none}
+.lg-doc{max-width:780px;margin:0 auto;padding:clamp(16px,4vw,48px) clamp(18px,5vw,32px) clamp(40px,6vw,72px)}
+.lg-doc h1{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;font-size:clamp(38px,6vw,64px);line-height:.95;margin:0 0 12px;text-transform:uppercase}
+.lg-updated{color:#b9b5aa;font-size:14px;margin:0 0 28px}
+.lg-intro{background:#1f201b;border:1px solid #2e2f28;border-left:3px solid #cfa16b;border-radius:12px;padding:18px 20px;margin:0 0 32px}
+.lg-intro p{margin:0 0 8px}.lg-intro p:last-child{margin:0}
+.lg-section{margin:0 0 30px}
+.lg-section h2{font-family:"Barlow Condensed",Impact,sans-serif;font-weight:800;font-size:26px;letter-spacing:.02em;text-transform:uppercase;color:#cfa16b;margin:0 0 10px}
+.lg-section h3{font-size:17px;margin:18px 0 6px;color:#f3f1ea}
+.lg-doc p,.lg-doc li{font-size:16px;line-height:1.65;color:#d9d6cc}
+.lg-doc p{margin:0 0 12px}
+.lg-doc ul{margin:0 0 12px;padding-left:22px}
+.lg-doc li{margin:0 0 6px}
+.lg-doc strong{color:#f3f1ea}
+.lg-doc a{color:#ddb684;text-underline-offset:3px}
+.lg-table{width:100%;border-collapse:collapse;margin:6px 0 14px;font-size:14px}
+.lg-table th,.lg-table td{text-align:left;vertical-align:top;padding:10px 8px;border-bottom:1px solid #2e2f28;color:#d9d6cc;line-height:1.5}
+.lg-table th{color:#f3f1ea;font-weight:700;font-size:13px;letter-spacing:.04em}
+.lg-table code{font-size:12.5px;background:#26271f;padding:1px 5px;border-radius:4px;word-break:normal;overflow-wrap:normal}
+.lg-wrap{overflow-x:auto}
+.lg-contact{display:flex;flex-direction:column;gap:4px;margin-top:40px;padding:20px;border-radius:14px;background:#f3f1ea;color:#181915}
+.lg-contact strong{color:#181915!important}
+.lg-contact span{color:#4a4a42;line-height:1.5}
+.lg-contact a{color:#88653c!important;font-weight:700}
+@media (max-width:600px){.lg-table{font-size:13px}.lg-table th,.lg-table td{padding:8px 6px}}
