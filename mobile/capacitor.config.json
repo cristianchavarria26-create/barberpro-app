@@ -27,11 +27,7 @@
       "autoStart": true
     },
     "PushNotifications": {
-      "presentationOptions": [
-        "badge",
-        "sound",
-        "alert"
-      ]
+      "presentationOptions": []
     }
   }
 }

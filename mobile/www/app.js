@@ -12,6 +12,7 @@
   var DEFAULT_URL = (config.serverUrl || "https://barberpro-app-omega.vercel.app").replace(/\/+$/, "");
   var RUNNER = config.runnerLabel || "cl.barberpro.barberos.check";
   var FOREGROUND_MS = 60 * 1000;
+  var CHANNEL = "reservas";
 
   var Cap = window.Capacitor || null;
   var P = (Cap && Cap.Plugins) || {};
@@ -116,7 +117,7 @@
     if (!P.LocalNotifications || !bookings.length) return;
     var list = bookings.map(function (item) {
       var text = window.BarberProFormat.bookingText(item);
-      return { id: Number(item.id) % 2000000000, title: text.title, body: text.body, autoCancel: true };
+      return { id: Number(item.id) % 2000000000, title: text.title, body: text.body, autoCancel: true, channelId: CHANNEL };
     });
     P.LocalNotifications.schedule({ notifications: list }).catch(function () { /* permission missing */ });
   }
@@ -162,10 +163,9 @@
     setPref("token", token);
     setPref("latestId", state.latestId);
     configureRunner(changed);
-    if (changed) {
-      requestNotifyPermission().then(refreshNotifyStatus);
-      registerNativePush();
-    }
+    // One permission dialog at a time (Android drops a second request while one is open), then
+    // register this phone with Firebase. Registering on every sign-in also refreshes a renewed token.
+    if (changed || !state.push) requestNotifyPermission().then(refreshNotifyStatus).then(registerNativePush, registerNativePush);
     startPolling();
   }
   function signedOut() {
@@ -187,9 +187,17 @@
     configureRunner(false);
     refreshNotifyStatus();
   }
+  function ensureChannel() {
+    var made = [];
+    var spec = { id: CHANNEL, name: "Reservas nuevas", description: "Avisos de reservas nuevas y abonos", importance: 5, visibility: 1, vibration: true };
+    // Same Android channel for Firebase pushes and the app's own notifications (high importance = banner).
+    if (P.LocalNotifications && P.LocalNotifications.createChannel) made.push(P.LocalNotifications.createChannel(spec).catch(function () {}));
+    else if (P.PushNotifications && P.PushNotifications.createChannel) made.push(P.PushNotifications.createChannel(spec).catch(function () {}));
+    return Promise.all(made);
+  }
   function registerNativePush() {
     var Push = P.PushNotifications;
-    if (!Push || !config.fcm || !state.token) return;
+    if (!Push || !config.fcm || !state.token) return Promise.resolve();
     if (!pushListeners) {
       pushListeners = true;
       Push.addListener("registration", function (token) {
@@ -200,22 +208,46 @@
           .then(function (data) { setPush(Boolean(data && data.ok && data.push)); })
           .catch(function () { /* offline: the next sign-in registers again */ });
       });
-      Push.addListener("registrationError", function () { setPush(false); });
+      Push.addListener("registrationError", function (error) { setPush(false); pushResult("No se pudo activar el push en este teléfono" + (error && error.error ? " (" + error.error + ")" : "") + "."); });
       // In the foreground Android does not show the push itself: show it as a local notification.
       Push.addListener("pushNotificationReceived", function (notification) {
         if (!P.LocalNotifications) return;
         var id = Number((notification.data && notification.data.bookingId) || Date.now() % 2000000000) % 2000000000;
-        P.LocalNotifications.schedule({ notifications: [{ id: id, title: notification.title || "Nueva reserva", body: notification.body || "", autoCancel: true }] }).catch(function () {});
+        P.LocalNotifications.schedule({ notifications: [{ id: id, title: notification.title || (notification.data && notification.data.title) || "Nueva reserva", body: notification.body || (notification.data && notification.data.body) || "", autoCancel: true, channelId: CHANNEL }] }).catch(function () {});
       });
       Push.addListener("pushNotificationActionPerformed", function () { openPortal(); });
     }
-    var channel = Push.createChannel
-      ? Push.createChannel({ id: "reservas", name: "Reservas nuevas", description: "Avisos de reservas nuevas y abonos", importance: 5, visibility: 1, vibration: true }).catch(function () {})
-      : Promise.resolve();
-    channel
-      .then(function () { return Push.requestPermissions(); })
+    return ensureChannel()
+      .then(function () { return Push.checkPermissions(); })
+      .then(function (r) { return r.receive === "granted" ? r : Push.requestPermissions(); })
       .then(function (r) { if (r.receive === "granted") return Push.register(); setPush(false); })
       .catch(function () { setPush(false); });
+  }
+  function pushResult(text) {
+    var box = $("push-result");
+    if (!box) return;
+    box.textContent = text;
+    box.hidden = !text;
+  }
+  /** Asks the site to send a real Firebase notification to this barber's phones. */
+  function testPush() {
+    if (!state.token) { pushResult("Primero entra al portal con tu cuenta de barbero."); return; }
+    if (!config.fcm) { pushResult("Esta versión de la app no tiene push (Firebase). Instala la última versión."); return; }
+    pushResult("Enviando prueba…");
+    registerNativePush()
+      .then(function () { return new Promise(function (resolve) { setTimeout(resolve, 1500); }); })
+      .then(function () {
+        return fetch(state.url + "/api/barbero", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + state.token }, body: JSON.stringify({ action: "testPush" }) });
+      })
+      .then(function (response) { return response.json().catch(function () { return null; }); })
+      .then(function (data) {
+        if (!data) { pushResult("No pudimos conectar con el servidor."); return; }
+        if (data.ok) { pushResult("Listo: enviamos la prueba a " + data.sent + " teléfono(s). Debería aparecer arriba en unos segundos."); return; }
+        if (data.configured === false) { pushResult("El sitio todavía no tiene Firebase configurado."); return; }
+        if (!data.devices) { pushResult("Este teléfono aún no está registrado para push. Acepta el permiso de notificaciones y vuelve a probar."); return; }
+        pushResult(data.error || ("Firebase rechazó el envío: " + (data.errors || []).join(", ")));
+      })
+      .catch(function () { pushResult("No pudimos conectar con el servidor."); });
   }
   function unregisterNativePush() {
     if (!state.pushToken || !state.token) { setPush(false); return; }
@@ -261,6 +293,7 @@
   $("retry").addEventListener("click", openPortal);
   $("reset-url").addEventListener("click", function () { $("server-url").value = DEFAULT_URL; });
   $("enable-notify").addEventListener("click", function () { requestNotifyPermission().then(refreshNotifyStatus); });
+  if ($("test-push")) $("test-push").addEventListener("click", testPush);
   $("test-notify").addEventListener("click", function () {
     showNotifications([{ id: 1999999999, customerName: "Juan Pérez", serviceName: "Corte clásico", date: new Date().toISOString().slice(0, 10), time: "16:00" }]);
   });
@@ -292,13 +325,16 @@
 
   // ——— App lifecycle ———
   if (P.App) {
-    P.App.addListener("appStateChange", function (s) { if (s.isActive) { if (state.token) startPolling(); } else stopPolling(); });
+    P.App.addListener("appStateChange", function (s) {
+      if (s.isActive) { if (state.token) { startPolling(); if (!state.push) registerNativePush(); } } else stopPolling();
+    });
     P.App.addListener("backButton", function () {
       if (!$("settings").hidden) { closeSettings(); return; }
       P.App.minimizeApp();
     });
   }
 
+  ensureChannel();
   Promise.all([getPref("serverUrl"), getPref("token"), getPref("latestId"), getPref("push"), getPref("pushToken")]).then(function (values) {
     state.url = cleanUrl(values[0]) || DEFAULT_URL;
     state.token = values[1] || "";
