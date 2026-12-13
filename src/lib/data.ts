@@ -83,6 +83,7 @@ export async function getSiteData(shopId: number) {
     gallery: extra.gallery,
     social: extra.social,
     aiAdvisor: extra.aiAdvisor,
+    servicePhotos: extra.servicePhotos,
     texts: resolveTexts(siteSettings.texts),
     theme: resolveTheme(siteSettings.theme),
     reviews: reviewRows,

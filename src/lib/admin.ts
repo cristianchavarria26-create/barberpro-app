@@ -35,7 +35,22 @@ export async function ownPhoto(shopId: number, url: string) {
   return Boolean(row);
 }
 
-export async function saveService(shopId: number, input: { id?: number; name: string; description: string; duration: number; price: number; active: boolean }): Promise<Result> {
+/** The photo (and its short caption) a service shows when it is picked in the booking flow. Kept in club_config.servicePhotos. */
+async function saveServicePhoto(shopId: number, serviceId: number, photo: unknown, caption: unknown) {
+  if (photo === undefined && caption === undefined) return OK;
+  const url = text(photo, 255);
+  if (url && !(await ownPhoto(shopId, url))) return fail("La foto del servicio no es válida. Vuelve a subirla.");
+  const [row] = await db.select({ clubConfig: shops.clubConfig }).from(shops).where(eq(shops.id, shopId));
+  const map = { ...((row?.clubConfig as Record<string, unknown> | null)?.servicePhotos as Record<string, { url?: string; caption?: string }> | undefined) };
+  const before = map[String(serviceId)]?.url ?? "";
+  if (url) map[String(serviceId)] = { url, caption: text(caption, 60) };
+  else delete map[String(serviceId)];
+  await db.update(shops).set({ clubConfig: sql`coalesce(${shops.clubConfig}, '{}'::jsonb) || ${JSON.stringify({ servicePhotos: map })}::jsonb` }).where(eq(shops.id, shopId));
+  if (before && before !== url) await removeUploaded(shopId, before);
+  return OK;
+}
+
+export async function saveService(shopId: number, input: { id?: number; name: string; description: string; duration: number; price: number; active: boolean; photo?: string; caption?: string }): Promise<Result> {
   const name = text(input?.name, 80);
   const description = text(input?.description, 200);
   const { duration, price } = input ?? {};
@@ -43,30 +58,35 @@ export async function saveService(shopId: number, input: { id?: number; name: st
   if (!Number.isInteger(duration) || duration < 10 || duration > 240) return fail("La duración debe estar entre 10 y 240 minutos.");
   if (!Number.isInteger(price) || price < 0 || price > 10_000_000) return fail("Ingresa un precio válido, sin puntos ni decimales.");
   const values = { name, description, duration, price, active: input.active !== false };
+  const photo = text(input?.photo, 255);
+  if (photo && !(await ownPhoto(shopId, photo))) return fail("La foto del servicio no es válida. Vuelve a subirla.");
 
   if (input.id === undefined) {
-    await db.insert(services).values({ ...values, shopId });
-    return OK;
+    const [created] = await db.insert(services).values({ ...values, shopId }).returning({ id: services.id });
+    return saveServicePhoto(shopId, created.id, input.photo, input.caption);
   }
   const id = toId(input.id);
   const updated = id ? await db.update(services).set(values).where(and(eq(services.id, id), eq(services.shopId, shopId))).returning({ id: services.id }) : [];
-  return updated.length ? OK : fail("Ese servicio ya no existe.");
+  return updated.length ? saveServicePhoto(shopId, updated[0].id, input.photo, input.caption) : fail("Ese servicio ya no existe.");
 }
 
 export async function deleteService(shopId: number, idInput: number): Promise<Result> {
   const id = toId(idInput);
   if (!id) return fail("Ese servicio ya no existe.");
   // Past and upcoming reservations keep their own copy of the service name and price.
-  await db.delete(services).where(and(eq(services.id, id), eq(services.shopId, shopId)));
+  const removed = await db.delete(services).where(and(eq(services.id, id), eq(services.shopId, shopId))).returning({ id: services.id });
+  if (removed.length) await saveServicePhoto(shopId, id, "", "");
   return OK;
 }
 
 /**
- * The owner manages the team, not each barber's profile: they add someone with a name and the email
- * that person may sign up with, and later only change that email or whether they are active. Name,
- * specialty, photo, payment details and hours belong to the barber, who edits them in their app.
+ * The owner manages the team: they add someone with a name (and, when that person will use the app,
+ * the email they may sign up with), and can edit each barber's public profile — name, specialty text
+ * and photo — as well as the email and whether they are active. Barbers can edit the same profile, plus
+ * their payment details and hours, in their app. A barber without an email is a profile only (it shows
+ * on the site and takes reservations, but nobody can sign in as them until an email is added).
  */
-export async function saveBarber(shopId: number, input: { id?: number; name?: string; email?: string; active?: boolean }): Promise<Result> {
+export async function saveBarber(shopId: number, input: { id?: number; name?: string; role?: string; photo?: string; email?: string; active?: boolean }): Promise<Result> {
   const email = text(input?.email, 160).toLowerCase();
   if (email && !isEmail(email)) return fail("El correo del barbero no es válido.");
   const id = input?.id === undefined ? null : toId(input.id);
@@ -77,17 +97,30 @@ export async function saveBarber(shopId: number, input: { id?: number; name?: st
     if (taken) return fail(taken.shopId === shopId ? "Ese correo ya está asignado a otra persona del equipo." : "Ese correo ya pertenece al equipo de otra barbería. Pídele al barbero que use otro correo.");
   }
   const active = input.active !== false;
+  // Profile fields are changed only when the panel sends them, so older callers keep working.
+  const profile: { name?: string; role?: string; photo?: string } = {};
+  if (input?.name !== undefined) {
+    const name = text(input.name, 100);
+    if (name.length < 2) return fail("Escribe el nombre del barbero.");
+    profile.name = name;
+  }
+  if (input?.role !== undefined) profile.role = text(input.role, 80);
+  if (input?.photo !== undefined) {
+    const photo = text(input.photo, 255);
+    if (photo && !(await ownPhoto(shopId, photo))) return fail("La foto no es válida. Vuelve a subirla.");
+    profile.photo = photo;
+  }
 
   if (!id) {
-    const name = text(input?.name, 100);
-    if (name.length < 2) return fail("Escribe el nombre del barbero.");
-    if (!email) return fail("Escribe el correo con que el barbero creará su cuenta.");
-    await db.insert(barbers).values({ shopId, name, role: "", photo: "", paymentInstructions: "", email, active });
+    if (!profile.name) return fail("Escribe el nombre del barbero.");
+    await db.insert(barbers).values({ shopId, name: profile.name, role: profile.role ?? "", photo: profile.photo ?? "", paymentInstructions: "", email, active });
     return OK;
   }
-  const [previous] = await db.select({ email: barbers.email }).from(barbers).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId)));
+  const [previous] = await db.select({ email: barbers.email, photo: barbers.photo }).from(barbers).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId)));
   if (!previous) return fail("Ese barbero ya no existe.");
-  await db.update(barbers).set({ email, active }).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId)));
+  await db.update(barbers).set({ email, active, ...profile }).where(and(eq(barbers.id, id), eq(barbers.shopId, shopId)));
+  // The replaced photo is removed only when it was an uploaded, public photo of this shop.
+  if (profile.photo !== undefined && previous.photo && previous.photo !== profile.photo) await removeUploaded(shopId, previous.photo);
   // A new email means a new person signs up with it: the old account (and its sessions) is removed.
   if (previous.email.trim().toLowerCase() !== email) await deleteAccount(shopId, id);
   return OK;

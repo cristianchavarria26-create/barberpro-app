@@ -52,6 +52,7 @@ export const PALETTES: Palette[] = [
   { id: "barber-pole", name: "Barber pole", description: "Azul marino profundo, rojo barbero y blanco.", accent: "#ff5a5f", dark: "#0f1d3a", light: "#f7f6f2" },
   { id: "whisky", name: "Whisky & cuero", description: "Café espresso, coñac y crema. Cálido y elegante.", accent: "#d08c4a", dark: "#1f150f", light: "#f5ecdd" },
   { id: "verde-ingles", name: "Verde inglés", description: "Verde botella con detalles de bronce.", accent: "#cfa94a", dark: "#0f2a1e", light: "#f2efe6" },
+  { id: "naranja-mafia", name: "Naranja Mafia", description: "Azul noche y naranja intenso. El look de la reserva tipo app.", accent: "#ff6a13", dark: "#121826", light: "#f6f3ee" },
   { id: "urbano", name: "Urbano negro & neón", description: "Negro total con un acento eléctrico.", accent: "#2ee6ff", dark: "#0b0b0d", light: "#f2f2f0" },
 ];
 
@@ -147,3 +148,20 @@ export const FONT_FILES: Record<string, string[]> = {
   manrope: ["/fonts/manrope.woff2"],
   lora: ["/fonts/lora.woff2"],
 };
+
+/** The booking flow's own look (/<slug>/reservar): night blue with an intense orange. */
+export const MAFIA_COLORS = { accent: "#ff6a13", dark: "#121826" } as const;
+
+/**
+ * Colours for the booking flow. Orange on night blue is its default; a shop that picked its own colours
+ * (anything other than the untouched classic gold) keeps its accent there too, and its dark colour when
+ * it is dark enough for the flow's white text.
+ */
+export function bookingColors(theme: Theme) {
+  const custom = theme.accent !== DEFAULT_THEME.accent;
+  const accent = custom ? theme.accent : MAFIA_COLORS.accent;
+  const dark = custom && contrast(theme.dark, "#ffffff") >= 12 ? theme.dark : MAFIA_COLORS.dark;
+  // Text on the accent: white when it reads (the labels on it are large and heavy, as in the design), otherwise the dark colour.
+  const onAccent = contrast("#ffffff", accent) >= 2.8 ? "#ffffff" : dark;
+  return { accent, dark, onAccent };
+}
