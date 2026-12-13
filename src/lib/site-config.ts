@@ -10,7 +10,9 @@ export type PushSubscriptionRecord = { endpoint: string; keys: { p256dh: string;
 /** The AI cut advisor on the public site: on/off and the address of the analysis service. */
 export type AiAdvisor = { enabled: boolean; endpoint: string };
 export const DEFAULT_AI_ENDPOINT = "https://evucdrymkahnkfkjmvnh.supabase.co/functions/v1/corte-ia";
-export type SiteConfig = { gallery: GalleryItem[]; social: Social; ownerAlerts: OwnerAlerts; push: PushSubscriptionRecord[]; aiAdvisor: AiAdvisor };
+/** The photo a service shows in the booking flow when it is picked, with a short caption ("Degradado a máquina"). Keyed by service id. */
+export type ServicePhoto = { url: string; caption: string };
+export type SiteConfig = { gallery: GalleryItem[]; social: Social; ownerAlerts: OwnerAlerts; push: PushSubscriptionRecord[]; aiAdvisor: AiAdvisor; servicePhotos: Record<string, ServicePhoto> };
 
 /** Only https addresses are accepted for the analysis service; anything else falls back to the default. */
 export function resolveAiAdvisor(value: unknown): AiAdvisor {
@@ -60,6 +62,18 @@ export function cleanGallery(value: unknown): GalleryItem[] {
   return items;
 }
 
+export function cleanServicePhotos(value: unknown): Record<string, ServicePhoto> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, ServicePhoto> = {};
+  for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^\d{1,9}$/.test(key) || !raw || typeof raw !== "object") continue;
+    const url = str((raw as ServicePhoto).url, 255);
+    if (!(UPLOADED.test(url) || BUNDLED.test(url))) continue;
+    result[key] = { url, caption: str((raw as ServicePhoto).caption, 60) };
+  }
+  return result;
+}
+
 export function resolveSiteConfig(saved: unknown): SiteConfig {
   const source = saved && typeof saved === "object" ? (saved as Record<string, unknown>) : {};
   const social = (source.social && typeof source.social === "object" ? source.social : {}) as Record<string, unknown>;
@@ -73,5 +87,6 @@ export function resolveSiteConfig(saved: unknown): SiteConfig {
     ownerAlerts: { callmebotPhone: str(alerts.callmebotPhone, 30), callmebotKey: str(alerts.callmebotKey, 80) },
     push,
     aiAdvisor: resolveAiAdvisor(source.aiAdvisor),
+    servicePhotos: cleanServicePhotos(source.servicePhotos),
   };
 }

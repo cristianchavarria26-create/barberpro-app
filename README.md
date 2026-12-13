@@ -13,11 +13,17 @@ reserva sigue transfiriéndose directo al barbero o al local.
 | --- | --- | --- |
 | `/` | Todos | Landing de BarberPro: "Crea tu barbería" e "Ingresar". |
 | `/<slug>` | Clientes | La página de una barbería: servicios, equipo, reservas, club, galería, reseñas, asesor IA. Suspendida → "no disponible". Slug inexistente → 404. |
+| `/<slug>/reservar` | Clientes | **App de reserva** (el enlace que se manda por WhatsApp): 1) elige tu barbero (foto grande, nombre vertical, selector 1‑2‑3…), 2) servicio (con foto al elegirlo), 3) día y hora (horas libres reales), 4) revisa y confirma (nombre + WhatsApp), luego "¡Listo, Nombre!" con el abono si corresponde. Todos los botones "Reservar" de `/<slug>` llevan aquí. Acepta `?barbero=<id>&servicio=<id>&fecha=AAAA-MM-DD&hora=HH:MM&nombre=…&tel=…` para dejar todo pre-elegido. Colores: naranja "Naranja Mafia" por defecto; si la barbería eligió otra paleta en Apariencia, usa su color. |
 | `/admin` | Dueños | Ingresar, **crear barbería** (nombre, barbería, correo + código de 6 dígitos, contraseña), olvidé mi contraseña. Panel general de su barbería y aviso si está suspendida. `/admin?crear=1` abre el registro. |
 | `/barbero` | Barberos | App del barbero (también dentro del APK). |
 | `/app` | APK | Primera pantalla de la app Android: "Soy barbero" / "Soy dueño". |
 | `/admin` › **Plan y pago** | Dueños | Estado del plan, días de prueba o próximo cobro, planes Mensual / Semestral / Anual con "Elegir y pagar" (Mercado Pago) y "Cancelar suscripción". |
 | `/super` | Super-admin | Lista de barberías (dueño, barberos, reservas, última reserva), estado, plan, fin de prueba, pagado hasta, último pago y **MRR**; estado manual, extender prueba y "marcar pagado" (transferencias). |
+
+### Fotos de barberos y servicios (reserva)
+- **Equipo** (dueño): nombre, especialidad (el texto bajo el nombre) y foto de cada barbero; correo opcional (sin correo el barbero es solo un perfil: aparece y recibe reservas, pero nadie entra a la app como él). El barbero puede cambiar lo mismo desde su app.
+- **Servicios y precios** (dueño): foto + texto corto que se ve en la reserva al elegir el servicio. Se guardan en `settings.club_config.servicePhotos` (`{ "<serviceId>": { url, caption } }`), porque el usuario de la base no puede agregar columnas.
+- Para el look de la reserva conviene una foto vertical recortada (PNG/WebP sin fondo); con fondo también funciona (se difumina abajo).
 
 ## Qué ve cada uno
 

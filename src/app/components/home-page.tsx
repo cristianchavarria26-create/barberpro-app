@@ -109,11 +109,23 @@ function ShopPage({ slug, settings, texts: t, theme, reviews, services, barbers,
     setClubOpen({ mode: member ? "portal" : mode, prefill });
   }
 
+  // Every "Reservar" button opens the booking app (/<slug>/reservar), carrying what was already chosen.
   function openBooking(overrides: Partial<Selection> = {}) {
     if (!canBook) return;
     setAdvisorOpen(false);
-    setModalSelection({ ...selection, date: selection.date || initialDate, time: undefined, note: undefined, ...overrides });
     setMenuOpen(false);
+    const chosen: Selection = { ...selection, date: selection.date || initialDate, time: undefined, note: undefined, ...overrides };
+    const params = new URLSearchParams();
+    if (chosen.barberId !== "any") params.set("barbero", String(chosen.barberId));
+    if (overrides.serviceId || chosen.serviceId !== services[0]?.id) params.set("servicio", String(chosen.serviceId));
+    if (chosen.date && chosen.date !== initialDate) params.set("fecha", chosen.date);
+    if (chosen.time) params.set("hora", chosen.time);
+    if (chosen.note) params.set("nota", chosen.note);
+    if (memberDetails) {
+      params.set("nombre", memberDetails.name);
+      params.set("tel", memberDetails.phone);
+    }
+    window.location.assign(`/${slug}/reservar${params.size ? `?${params}` : ""}`);
   }
 
   return (

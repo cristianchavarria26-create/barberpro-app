@@ -39,7 +39,7 @@ export function Dotted({ text, className }: { text: string; className?: string }
 
 // Before reserving it shows only the amounts. The account to transfer to appears once the
 // reservation exists, because the deposit goes to whichever barber was assigned.
-function DepositBox({ t, price, deposit, phone, transfer, mpOnly }: { t: Texts; price: number; deposit: number; phone: string; transfer?: Transfer; mpOnly?: boolean }) {
+export function DepositBox({ t, price, deposit, phone, transfer, mpOnly }: { t: Texts; price: number; deposit: number; phone: string; transfer?: Transfer; mpOnly?: boolean }) {
   const values = { telefono: phone, reserva: transfer?.reference ?? "", barbero: transfer?.barber ?? "" };
   return (
     <div className="deposit-box">
@@ -66,7 +66,7 @@ function DepositBox({ t, price, deposit, phone, transfer, mpOnly }: { t: Texts; 
 type MpState = "idle" | "opening" | "checking" | "paid" | "pending" | "rejected" | "none";
 
 /** Pays the deposit with the shop's own Mercado Pago (Checkout Pro) and shows whether it was paid. */
-function MercadoPagoBox({ slug, confirmation, checkOnOpen, onPaid }: { slug: string; confirmation: Confirmation; checkOnOpen: boolean; onPaid: () => void }) {
+export function MercadoPagoBox({ slug, confirmation, checkOnOpen, onPaid }: { slug: string; confirmation: Confirmation; checkOnOpen: boolean; onPaid: () => void }) {
   const [state, setState] = useState<MpState>(checkOnOpen ? "checking" : "idle");
   const [error, setError] = useState("");
   const [tries, setTries] = useState(0);

@@ -76,11 +76,11 @@ const TABS = [
   { id: "bloqueos", label: "Cierres del local", icon: Ban, help: "Cierra la barbería completa: un feriado, vacaciones del local o un evento. Nadie podrá reservar en esas horas. Los días libres de cada barbero los bloquea él en su app." },
   { id: "estadisticas", label: "Estadísticas", icon: TrendingUp, help: "Cómo va el mes: reservas, ingresos estimados, clientes nuevos, cancelaciones y los totales de cada barbero." },
   { id: "servicios", label: "Servicios y precios", icon: Scissors, help: "Cambia nombres, precios y duración. Los cambios se ven en el sitio al guardar." },
-  { id: "barberos", label: "Equipo", icon: Users, help: "Agrega o quita personas del equipo y escribe el correo con que cada una puede crear su cuenta en la app BarberPro Barberos (o en /barbero). Su perfil, foto, horario, datos para el abono y su agenda los maneja cada barbero en su app." },
+  { id: "barberos", label: "Equipo", icon: Users, help: "Agrega o quita barberos, y edita el nombre, la especialidad y la foto con que aparece cada uno en tu página y en la reserva. Con un correo, cada barbero crea su cuenta en la app BarberPro Barberos (o en /barbero) para ver su agenda y manejar su horario y su abono." },
   { id: "horarios", label: "Horarios", icon: Clock3, help: "Define qué días abre el local y a qué hora. Es el horario de los barberos que no tienen uno propio (cada uno puede definir el suyo en su app)." },
   { id: "mercadopago", label: "Mercado Pago", icon: Wallet, help: "Conecta tu propia cuenta de Mercado Pago para que tus clientes paguen el abono con tarjeta y el dinero llegue directo a ti." },
   { id: "local", label: "Dirección y abono", icon: MapPin, help: "Los datos de contacto del local y el abono general. Cada barbero puede cambiar su propio abono (o no pedirlo) desde su app." },
-  { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio y la galería de cortes. La foto de cada barbero la sube él desde su app." },
+  { id: "fotos", label: "Fotos", icon: Camera, help: "Las fotos principales del sitio y la galería de cortes. La foto de cada barbero se cambia en Equipo (o él mismo desde su app); la de cada servicio, en Servicios y precios." },
   { id: "textos", label: "Textos", icon: Pencil, help: "Todo lo que se lee en el sitio. Cambia lo que quieras y guarda; un texto vacío simplemente no se muestra." },
   { id: "resenas", label: "Reseñas", icon: Star, help: "Lo que escriben tus clientes. Tú eliges cuáles se muestran en la página." },
   { id: "apariencia", label: "Apariencia", icon: Palette, help: "Colores, tipografías, forma de los botones y logo del sitio, con vista previa." },
@@ -94,8 +94,8 @@ const SITE_PHOTOS = [
   { slot: "visitImage", title: "El local", help: "Se muestra junto a la dirección.", action: "Cambiar foto del local" },
 ] as const;
 
-const BLANK_SERVICE = { name: "", description: "", duration: "45", price: "", active: true };
-const BLANK_BARBER = { name: "", email: "", active: true };
+const BLANK_SERVICE = { name: "", description: "", duration: "45", price: "", active: true, photo: "", caption: "" };
+const BLANK_BARBER = { name: "", role: "", photo: "", email: "", active: true };
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
 
 const when = (date: string, time: string) => `${formatDate(date, { weekday: "short", day: "numeric", month: "short" })} ${time}`;
@@ -148,15 +148,15 @@ function Summary({ overview, barbers, mailOn }: { overview: Overview; barbers: A
   );
 }
 
-function ServiceForm({ service, run, pending }: PanelProps & { service?: AdminService }) {
+function ServiceForm({ service, photo, run, pending, onError }: PanelProps & { service?: AdminService; photo?: { url: string; caption: string }; onError: (text: string) => void }) {
   const [form, setForm] = useState(
-    service ? { name: service.name, description: service.description, duration: String(service.duration), price: String(service.price), active: service.active } : BLANK_SERVICE,
+    service ? { name: service.name, description: service.description, duration: String(service.duration), price: String(service.price), active: service.active, photo: photo?.url ?? "", caption: photo?.caption ?? "" } : BLANK_SERVICE,
   );
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     run(
-      () => saveService({ id: service?.id, name: form.name, description: form.description, duration: Number(form.duration), price: Number(form.price), active: form.active }),
+      () => saveService({ id: service?.id, name: form.name, description: form.description, duration: Number(form.duration), price: Number(form.price), active: form.active, photo: form.photo, caption: form.caption }),
       service ? "Servicio actualizado." : "Servicio agregado.",
       service ? undefined : () => setForm(BLANK_SERVICE),
     );
@@ -178,6 +178,19 @@ function ServiceForm({ service, run, pending }: PanelProps & { service?: AdminSe
         <label className="admin-field">Precio (CLP)
           <input type="number" required min={0} max={10000000} step={1} value={form.price} onChange={(event) => setForm({ ...form, price: event.target.value })} />
         </label>
+      </div>
+      <div className="service-photo-row">
+        <div className="admin-photo service-photo-thumb">{form.photo ? <Image src={form.photo} alt="" width={240} height={130} unoptimized /> : <Camera size={22} />}</div>
+        <div>
+          <label className="admin-field">Texto sobre la foto <small>(opcional)</small>
+            <input maxLength={60} placeholder="Ej: Degradado a máquina" value={form.caption} onChange={(event) => setForm({ ...form, caption: event.target.value })} />
+          </label>
+          <p className="admin-hint">La foto aparece en la reserva cuando el cliente elige este servicio.</p>
+          <div className="admin-foot-actions photo-actions">
+            <PhotoPicker label={form.photo ? "Cambiar foto" : "Subir foto del servicio"} disabled={pending} onUploaded={(url) => setForm((current) => ({ ...current, photo: url }))} onError={onError} />
+            {form.photo && <button type="button" className="admin-btn" disabled={pending} onClick={() => setForm({ ...form, photo: "", caption: "" })}>Quitar foto</button>}
+          </div>
+        </div>
       </div>
       <div className="admin-foot">
         <label className="admin-check">
@@ -208,43 +221,54 @@ function inviteText(barber: AdminBarber, brand: string) {
   return `Hola ${barber.name.split(" ")[0]}! Ya puedes crear tu cuenta en la app de barberos de ${brand}: ahí ves tus reservas y clientes, revisas los abonos, marcas asistencia, editas tu perfil y tu horario, y recibes avisos de reservas nuevas.\n\n1) Instala la app BarberPro Barberos o entra a ${portal}\n2) Toca "Crear cuenta" y usa este correo: ${barber.email}\n3) Elige tu contraseña y escribe el código de 6 números que te llega por correo.`;
 }
 
-function BarberForm({ barber, run, pending }: PanelProps & { barber?: AdminBarber }) {
+function BarberForm({ barber, run, pending, onError }: PanelProps & { barber?: AdminBarber; onError: (text: string) => void }) {
   const [copied, setCopied] = useState(false);
-  const [form, setForm] = useState(barber ? { name: barber.name, email: barber.email, active: barber.active } : BLANK_BARBER);
+  const [form, setForm] = useState(barber ? { name: barber.name, role: barber.role, photo: barber.photo, email: barber.email, active: barber.active } : BLANK_BARBER);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (barber && barber.hasAccount && form.email.trim().toLowerCase() !== barber.email.trim().toLowerCase() && !window.confirm(`Si cambias el correo, la cuenta actual de ${barber.name} se borra y tendrá que crearla de nuevo con el correo nuevo. ¿Seguir?`)) return;
-    run(() => saveBarber(barber ? { id: barber.id, email: form.email, active: form.active } : form), barber ? "Cambios guardados." : "Barbero agregado. Copia su invitación para que cree su cuenta.", barber ? undefined : () => setForm(BLANK_BARBER));
+    run(
+      () => saveBarber(barber ? { id: barber.id, name: form.name, role: form.role, photo: form.photo, email: form.email, active: form.active } : form),
+      barber ? "Cambios guardados." : form.email ? "Barbero agregado. Copia su invitación para que cree su cuenta." : "Barbero agregado.",
+      barber ? undefined : () => setForm(BLANK_BARBER),
+    );
   }
 
   return (
     <form className={`admin-card ${barber ? "" : "is-new"}`} aria-label={barber ? `Barbero ${barber.name}` : "Agregar barbero"} onSubmit={submit}>
       {!barber && <h2>Agregar barbero</h2>}
       <div className="barber-row">
-        <div className="admin-photo">
-          {barber?.photo ? <Image src={barber.photo} alt="" width={192} height={240} unoptimized /> : initials(form.name) || <Users size={26} />}
+        <div>
+          <div className="admin-photo">
+            {form.photo ? <Image src={form.photo} alt={`Foto de ${form.name || "el barbero"}`} width={192} height={240} unoptimized /> : initials(form.name) || <Users size={26} />}
+          </div>
+          <div className="admin-foot-actions photo-actions">
+            <PhotoPicker label={form.photo ? "Cambiar foto" : "Subir foto"} disabled={pending} onUploaded={(url) => setForm((current) => ({ ...current, photo: url }))} onError={onError} />
+            {form.photo && <button type="button" className="admin-btn" disabled={pending} onClick={() => setForm({ ...form, photo: "" })}>Quitar foto</button>}
+          </div>
         </div>
         <div>
           {barber && (
             <div className="team-head">
               <strong>{barber.name}</strong>
               {barber.role && <span>{barber.role}</span>}
-              <span className={`badge ${barber.hasAccount ? "paid" : "due"}`}>{barber.hasAccount ? "Cuenta creada" : "Sin cuenta aún"}</span>
+              <span className={`badge ${barber.hasAccount ? "paid" : "due"}`}>{barber.hasAccount ? "Cuenta creada" : barber.email ? "Sin cuenta aún" : "Solo perfil (sin app)"}</span>
             </div>
           )}
           <div className="admin-grid grid-barber">
-            {!barber && (
-              <label className="admin-field">Nombre
-                <input required minLength={2} maxLength={100} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-              </label>
-            )}
-            <label className="admin-field">Correo con que creará su cuenta
-              <input type="email" required={!barber} maxLength={160} placeholder="barbero@correo.cl" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
+            <label className="admin-field">Nombre
+              <input required minLength={2} maxLength={100} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+            </label>
+            <label className="admin-field">Especialidad (se ve bajo su nombre)
+              <input maxLength={80} placeholder="Ej: Fades y color" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })} />
+            </label>
+            <label className="admin-field">Correo con que creará su cuenta <small>(opcional)</small>
+              <input type="email" maxLength={160} placeholder="barbero@correo.cl" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
             </label>
           </div>
-          {barber && <p className="admin-hint">Nombre, especialidad, foto, horario y datos para el abono los edita {barber.name.split(" ")[0]} en su app.{!barber.hasPayment && " Aún no agrega sus datos para el abono: se usarán los generales del local."}</p>}
-          {!barber && <p className="admin-hint">Solo quien tenga este correo podrá crear la cuenta de este barbero (con un código que le llega ahí).</p>}
+          <p className="admin-hint">Para la reserva queda mejor una foto vertical, de la cintura hacia arriba y con fondo liso (si es recortada, sin fondo, en PNG, mejor aún). Guarda para que el cambio se vea en tu página.{barber ? ` ${barber.name.split(" ")[0]} también puede editar su perfil, su horario y sus datos para el abono en su app.` : ""}{barber && barber.email && !barber.hasPayment ? " Aún no agrega sus datos para el abono: se usarán los generales del local." : ""}</p>
+          {!barber && <p className="admin-hint">Con un correo, solo esa persona podrá crear la cuenta de este barbero en la app (con un código que le llega ahí). Sin correo, el barbero aparece en tu página y recibe reservas, pero nadie entra a la app como él hasta que agregues uno.</p>}
           <div className="admin-foot-actions photo-actions">
             {barber?.email && barber.active && !barber.hasAccount && (
               <button
@@ -539,14 +563,17 @@ export default function Dashboard({ data, onReload, onExpired }: { data: AdminDa
         {tab === "resumen" && <Summary overview={data.overview} barbers={barbers} mailOn={data.notify.email} />}
         {tab === "servicios" && (
           <>
-            {services.map((service) => <ServiceForm key={service.id} service={service} run={run} pending={pending} />)}
-            <ServiceForm run={run} pending={pending} />
+            {services.map((service) => {
+              const photo = (settings.siteConfig?.servicePhotos as Record<string, { url: string; caption: string }> | undefined)?.[String(service.id)];
+              return <ServiceForm key={`${service.id}-${photo?.url ?? ""}-${photo?.caption ?? ""}`} service={service} photo={photo} run={run} pending={pending} onError={showError} />;
+            })}
+            <ServiceForm run={run} pending={pending} onError={showError} />
           </>
         )}
         {tab === "barberos" && (
           <>
-            {barbers.map((barber) => <BarberForm key={`${barber.id}-${barber.email}-${barber.active}-${barber.hasAccount}`} barber={barber} run={run} pending={pending} />)}
-            <BarberForm run={run} pending={pending} />
+            {barbers.map((barber) => <BarberForm key={`${barber.id}-${barber.email}-${barber.active}-${barber.hasAccount}-${barber.name}-${barber.role}-${barber.photo}`} barber={barber} run={run} pending={pending} onError={showError} />)}
+            <BarberForm run={run} pending={pending} onError={showError} />
           </>
         )}
         {tab === "horarios" && <ScheduleForm schedule={settings.schedule} run={run} pending={pending} />}
